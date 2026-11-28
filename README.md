@@ -50,7 +50,7 @@ bun install
 bun run dev
 ```
 
-Branded Chrome no longer sideloads from the command line, so a Chrome with the extension (`bun run devtool dev --chrome`) is Chrome for Testing, downloaded into `.chrome-for-testing/` on first use. Its profile is `user-profiles/chrome-for-testing`; sign in to YouTube there once.
+That opens Edge on your subscriptions feed; `bun run dev:chrome`, `dev:opera`, `dev:firefox` and `dev:android` (Firefox for Android) do the same in the others. Each runs in a muted copy of your real browser profile under `user-profiles/`, so you're already signed in to YouTube, and every save hot swaps into the open tabs without reloading them.
 
 ## Build
 

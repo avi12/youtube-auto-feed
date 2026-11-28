@@ -23,7 +23,7 @@ bun install
 bun run dev
 ```
 
-`bun run dev` launches Edge with the extension and reloads it and the YouTube tabs on every save. A change to the dev server also needs `cargo clippy --all-targets` and `cargo test` to pass in `dev-server/` and `tools/`.
+`bun run dev` launches Edge with the extension and hot swaps every save into the open YouTube tabs. The dev server is the shared `ext-dev-server` package; its settings live in `devserver.toml`.
 
 ## Before opening a pull request
 
