@@ -25,9 +25,6 @@
     "user-profiles/**",
     "tmp/**",
     "screenshots/**",
-    "patches/**",
-    "dev-server/target/**",
-    "tools/target/**",
-    ".chrome-for-testing/**"
+    "patches/**"
   ]
 }

@@ -11,7 +11,7 @@ yarn-error.log*
 lerna-debug.log*
 
 node_modules/
-.chrome-for-testing/
+.dev-logs/
 .output/
 stats.html
 stats-*.json

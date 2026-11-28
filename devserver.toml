@@ -1,0 +1,18 @@
+# The shared dev server's settings (ext-dev-server); everything else keeps its default
+start-url = "https://www.youtube.com/feed/subscriptions"
+output-directory = ".output"
+output-template = "{browser}-mv3-dev"
+
+[build]
+# wxt.config.ts turns on inline source maps and the __YTAF_DEBUG__ inspection bridge under it
+env = { WXT_DEV_SERVER = "1" }
+
+[android]
+start-url = "https://m.youtube.com/feed/subscriptions"
+
+# No content script cleans up after itself: the page world keeps a ledger, so a swap releases the old
+# copy's fetch wrapper, listeners, observers and timers, and the old copy's overlays are removed
+[swap]
+track-main-world = true
+# data-ytaf-cover-host marks a YouTube tile (removal would drop it), so only our own nodes are listed
+cleanup-selectors = ["[data-ytaf-cover-overlay]", "[data-ytaf-removal-ghost]"]
