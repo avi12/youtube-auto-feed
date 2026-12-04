@@ -15,7 +15,7 @@
         "crx3": "2.0.0",
         "eslint": "^10.12.0",
         "eslint-plugin-svelte": "3.23.1",
-        "ext-dev-server": "github:avi12/ext-dev-server#v0.5.0",
+        "ext-dev-server": "github:avi12/ext-dev-server#v0.6.0",
         "fallow": "2.103.0",
         "fflate": "^0.8.3",
         "globals": "^17.13.0",
@@ -612,7 +612,7 @@
 
     "exsolve": ["exsolve@1.1.0", "", {}, "sha512-D+42+T12DdIlJM3uepa55qGiL3sYdLBOxIl2ifQCzCHz4c7eiolaHsi3BIqEr7JxBzxv2pYZQX9kw16ziMcEmw=="],
 
-    "ext-dev-server": ["ext-dev-server@github:avi12/ext-dev-server#182f589", {}, "avi12-ext-dev-server-182f589", "sha512-ORgOHFhmq1q6qZao68mxe5EPDxfYezxH7gtq/Y1jvAEwEdu4dbJXOZbJ5Aua7rTkZiHGk0SJm9HqhDvqS8rKRQ=="],
+    "ext-dev-server": ["ext-dev-server@github:avi12/ext-dev-server#c68f772", {}, "avi12-ext-dev-server-c68f772", "sha512-qSZqtnQ4asq9Gw5sC6Y37HJJvnQmek+xH2uYHE2jAzSVRmKg+hXHtVnn7wFokZgjdurTUyvitEbrwPqYBWHAiw=="],
 
     "fallow": ["fallow@2.103.0", "", { "dependencies": { "detect-libc": "2.1.2" }, "optionalDependencies": { "@fallow-cli/darwin-arm64": "2.103.0", "@fallow-cli/darwin-x64": "2.103.0", "@fallow-cli/linux-arm64-gnu": "2.103.0", "@fallow-cli/linux-arm64-musl": "2.103.0", "@fallow-cli/linux-x64-gnu": "2.103.0", "@fallow-cli/linux-x64-musl": "2.103.0", "@fallow-cli/win32-arm64-msvc": "2.103.0", "@fallow-cli/win32-x64-msvc": "2.103.0" }, "bin": { "fallow": "bin/fallow", "fallow-lsp": "bin/fallow-lsp", "fallow-mcp": "bin/fallow-mcp" } }, "sha512-UWogn/6+R8yPqSjvCEQujFOqTwwhAbhNm5wC21LzNp2TiMGoIYLy39QzVpXLz6eimVWUAACcvwCQN7nbtTKzPA=="],
 
