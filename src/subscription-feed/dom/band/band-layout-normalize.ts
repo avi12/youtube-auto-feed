@@ -1,6 +1,7 @@
 import { RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
 import { videoIdFromRichItem } from "@/subscription-feed/dom/rich-item";
 import type { PolymerElement } from "@/subscription-feed/types/polymer";
+import { elementData } from "@/subscription-feed/utils/element-data";
 import { isRichShelfData } from "@/subscription-feed/youtube-api/guards";
 import { richItemDataSchema } from "@/subscription-feed/youtube-api/schemas";
 
@@ -22,7 +23,7 @@ export async function normalizeCollapsedShelfRows() {
 
     await waitForPolymerToFinishRendering();
 
-    const elItems = [...elShelf.querySelectorAll<PolymerElement>(RICH_ITEM_SELECTOR)];
+    const elItems = [...elShelf.querySelectorAll<HTMLElement>(RICH_ITEM_SELECTOR)];
     const visibleItems = elItems.filter(elItem => elItem.offsetWidth > 0);
     const [elFirstVisibleItem] = visibleItems;
     if (!elFirstVisibleItem) {
@@ -37,7 +38,7 @@ export async function normalizeCollapsedShelfRows() {
 
     const overflowVideoIds = new Set(
       overflowItems.flatMap(elItem => {
-        const itemDataParsed = richItemDataSchema.safeParse(elItem.data);
+        const itemDataParsed = richItemDataSchema.safeParse(elementData(elItem));
         if (!itemDataParsed.success) {
           return [];
         }

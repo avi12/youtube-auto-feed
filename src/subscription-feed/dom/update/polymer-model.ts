@@ -5,8 +5,8 @@ import type {
   LockupViewModel,
   ShortsLockupViewModel
 } from "@/subscription-feed/types/innertube";
-import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
+import { elementData, writeElementData } from "@/subscription-feed/utils/element-data";
 import { isLockupViewModel, isShortsLockupViewModel } from "@/subscription-feed/youtube-api/guards";
 import { richItemContentSchema } from "@/subscription-feed/youtube-api/schemas";
 
@@ -23,12 +23,12 @@ const isLockupHost = createGuard(z.looseObject({ lockupViewModel: z.looseObject(
 const isShortsLockupHost = createGuard(z.looseObject({ shortsLockupViewModel: z.looseObject({}) }));
 
 type ApplyPolymerUpdateParams = Prettify<{
-  elItem: Prettify<PolymerElement>;
+  elItem: HTMLElement;
   rawRenderer: Prettify<InnerTubeVideoRenderer> | Prettify<LockupViewModel> | Prettify<ShortsLockupViewModel>;
 }>;
 
 export function applyPolymerUpdate({ elItem, rawRenderer }: ApplyPolymerUpdateParams) {
-  const parsedItemData = itemDataSchema.safeParse(elItem.data);
+  const parsedItemData = itemDataSchema.safeParse(elementData(elItem));
   if (!parsedItemData.success) {
     return;
   }
@@ -36,8 +36,24 @@ export function applyPolymerUpdate({ elItem, rawRenderer }: ApplyPolymerUpdatePa
   const itemData = parsedItemData.data;
   const content = itemData.content;
   if (!content) {
-    elItem.set("data", rawRenderer);
+    writeElementData({
+      element: elItem,
+      data: rawRenderer
+    });
     return;
+  }
+
+  function writeContent(changed: object) {
+    writeElementData({
+      element: elItem,
+      data: {
+        ...itemData,
+        content: {
+          ...content,
+          ...changed
+        }
+      }
+    });
   }
 
   const { lockupViewModel: existingLockup } = content;
@@ -53,13 +69,7 @@ export function applyPolymerUpdate({ elItem, rawRenderer }: ApplyPolymerUpdatePa
       return;
     }
 
-    elItem.set("data", {
-      ...itemData,
-      content: {
-        ...content,
-        lockupViewModel: merged
-      }
-    });
+    writeContent({ lockupViewModel: merged });
     return;
   }
 
@@ -72,27 +82,29 @@ export function applyPolymerUpdate({ elItem, rawRenderer }: ApplyPolymerUpdatePa
       return;
     }
 
-    elItem.set("data", {
-      ...itemData,
-      content: {
-        ...content,
-        shortsLockupViewModel: rawRenderer
-      }
-    });
+    writeContent({ shortsLockupViewModel: rawRenderer });
     return;
   }
 
   if (content.videoRenderer) {
-    elItem.set("data.content.videoRenderer", rawRenderer);
+    writeContent({ videoRenderer: rawRenderer });
     return;
   }
 
   if (content.gridVideoRenderer) {
-    elItem.set("data.content.gridVideoRenderer", rawRenderer);
+    writeContent({ gridVideoRenderer: rawRenderer });
     return;
   }
 
   if (content.richGridMediaRenderer) {
-    elItem.set("data.content.richGridMediaRenderer.content.videoRenderer", rawRenderer);
+    writeContent({
+      richGridMediaRenderer: {
+        ...content.richGridMediaRenderer,
+        content: {
+          ...content.richGridMediaRenderer.content,
+          videoRenderer: rawRenderer
+        }
+      }
+    });
   }
 }

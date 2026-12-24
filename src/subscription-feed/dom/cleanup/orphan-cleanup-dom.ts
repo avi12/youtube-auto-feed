@@ -1,29 +1,28 @@
+import { RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
 import type { Prettify } from "@/subscription-feed/types/prettify";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
-import { videoIdFromData } from "@/subscription-feed/utils/video-id";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 type PruneOrphanedDomItemsParams = Prettify<{
   elGridContents: HTMLElement;
   standaloneModelIds: Set<string>;
 }>;
 
+// Only a tile whose video is known can be judged. One that cannot be read is left alone: when YouTube
+// changes how a tile holds its data, every tile reads as unknown and removing those would empty the feed.
 export function pruneOrphanedDomItems({ elGridContents, standaloneModelIds }: PruneOrphanedDomItemsParams) {
   const seenDomIds = new Set<string>();
-  for (const elChild of elGridContents.querySelectorAll<HTMLElement>(
-    ":scope > ytd-rich-item-renderer, :scope > ytd-rich-section-renderer"
-  )) {
-    if (elChild.tagName !== "YTD-RICH-ITEM-RENDERER" || !isPolymerElement(elChild)) {
+  for (const elItem of elGridContents.querySelectorAll(`:scope > ${RICH_ITEM_SELECTOR}`)) {
+    const videoId = videoIdFromElement(elItem);
+    if (!videoId) {
       continue;
     }
 
-    const videoId = videoIdFromData(elChild.data);
-    const isInModel = !!videoId && standaloneModelIds.has(videoId);
-    const isDuplicate = !!videoId && seenDomIds.has(videoId);
-    const isOrphaned = !isInModel || isDuplicate;
+    const isOrphaned = !standaloneModelIds.has(videoId) || seenDomIds.has(videoId);
     if (isOrphaned) {
-      elChild.remove();
-    } else if (videoId) {
-      seenDomIds.add(videoId);
+      elItem.remove();
+      continue;
     }
+
+    seenDomIds.add(videoId);
   }
 }

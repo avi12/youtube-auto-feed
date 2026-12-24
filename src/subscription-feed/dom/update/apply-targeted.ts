@@ -1,8 +1,8 @@
 import { z } from "@/shared/zod";
 import { isThumbnailChanged, isThumbnailUrlRotated } from "@/subscription-feed/dom/rich-item";
-import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
+import { elementData } from "@/subscription-feed/utils/element-data";
 import { richItemContentSchema } from "@/subscription-feed/youtube-api/schemas";
 
 import { rebuildPolymerRenderer } from "./polymer-rebuild";
@@ -26,7 +26,7 @@ const itemDataSchema = z.looseObject({
 // can update metadata but can't change the renderer kind.
 type ApplyUpdateParams = Prettify<{
   videoId: string;
-  elItem: PolymerElement;
+  elItem: HTMLElement;
   fresh: Prettify<VideoSnapshot>;
   previous?: Prettify<VideoSnapshot>;
 }>;
@@ -80,7 +80,7 @@ export function applyUpdate({ videoId, elItem, fresh, previous }: ApplyUpdatePar
     return;
   }
 
-  const itemDataParse = itemDataSchema.safeParse(elItem.data);
+  const itemDataParse = itemDataSchema.safeParse(elementData(elItem));
   if (!itemDataParse.success) {
     rebuildPolymerRenderer({
       videoId,

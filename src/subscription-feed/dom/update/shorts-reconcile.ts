@@ -3,8 +3,7 @@ import { RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-consta
 import { isThumbnailChanged } from "@/subscription-feed/dom/rich-item";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
-import { videoIdFromData } from "@/subscription-feed/utils/video-id";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 import { applyWithDissolve } from "./dissolve";
 import { changingShortsTextElements, readShortsRenderedText, updateShortsTextFields } from "./text-fields";
@@ -22,9 +21,7 @@ import { crossfadeThumbnail, findThumbnailImgInItem, healedThumbnailUrl, isTileH
 function shortsTileElements() {
   const tiles: HTMLElement[] = [];
   for (const elItem of document.querySelectorAll<HTMLElement>(RICH_ITEM_SELECTOR)) {
-    const isShortsTile =
-      isPolymerElement(elItem) &&
-      elItem.querySelector("ytm-shorts-lockup-view-model-v2, ytm-shorts-lockup-view-model") !== null;
+    const isShortsTile = elItem.querySelector("ytm-shorts-lockup-view-model-v2, ytm-shorts-lockup-view-model") !== null;
     if (isShortsTile) {
       tiles.push(elItem);
     }
@@ -108,7 +105,7 @@ export function reconcileShortsMetadata(freshSnapshots: Prettify<VideoSnapshot>[
       continue;
     }
 
-    const videoId = isPolymerElement(elItem) ? videoIdFromData(elItem.data) : null;
+    const videoId = videoIdFromElement(elItem);
     const fresh = videoId === null ? undefined : freshByVideoId.get(videoId);
     if (!fresh) {
       continue;

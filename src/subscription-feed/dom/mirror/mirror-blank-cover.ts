@@ -1,19 +1,17 @@
-import { avatarUrlFromContent, thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
+import { avatarUrlFromContent, contentFromTile, thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
 import type { Prettify } from "@/subscription-feed/types/prettify";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
 
-import { GRID_ITEM_SELECTOR, type RichItemElement } from "./mirror-constants";
+import { GRID_ITEM_SELECTOR } from "./mirror-constants";
 import { avatarImgInItem, isInReflowZone, thumbnailImgsInItem } from "./mirror-elements";
 import { repaintInlineThumbnails } from "./mirror-thumbnails";
 
 export function coverBlankImages() {
-  for (const elItem of document.querySelectorAll<RichItemElement>(GRID_ITEM_SELECTOR)) {
-    const isNotBlankable = !isInReflowZone(elItem) || !isPolymerElement(elItem);
-    if (isNotBlankable) {
+  for (const elItem of document.querySelectorAll<HTMLElement>(GRID_ITEM_SELECTOR)) {
+    const content = isInReflowZone(elItem) ? contentFromTile(elItem) : undefined;
+    if (!content) {
       continue;
     }
 
-    const { content } = elItem.data;
     const thumbnailUrl = thumbnailUrlFromContent(content);
     for (const elImg of thumbnailImgsInItem(elItem)) {
       coverImgWhileBlank({

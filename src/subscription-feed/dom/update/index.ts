@@ -1,9 +1,7 @@
 import { isInViewport } from "@/subscription-feed/dom/animations";
 import { scheduleLazyUpdate } from "@/subscription-feed/dom/lazy/lazy-update";
-import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
 
 import { applyUpdate, isSwapHeldOffByHover } from "./apply-targeted";
 import { buildVideoElementMap } from "./video-element-map";
@@ -12,7 +10,7 @@ export { reconcileShortsMetadata } from "./shorts-reconcile";
 
 type ApplyOrScheduleParams = Prettify<{
   videoId: string;
-  elItem: PolymerElement;
+  elItem: HTMLElement;
   fresh: Prettify<VideoSnapshot>;
   previous?: Prettify<VideoSnapshot>;
 }>;
@@ -62,10 +60,6 @@ export function batchUpdateVideosInDom({ freshSnapshots, previousSnapshotMap }: 
     const elItems = elementMap.get(fresh.videoId) ?? [];
     const previous = previousSnapshotMap?.get(fresh.videoId);
     for (const elItem of elItems) {
-      if (!isPolymerElement(elItem)) {
-        continue;
-      }
-
       const isAppliedNow = applyOrScheduleUpdate({
         videoId: fresh.videoId,
         elItem,

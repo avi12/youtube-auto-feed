@@ -4,6 +4,7 @@ import type {
   InnerTubeBrowseResponse,
   InnerTubeGuideResponse,
   InnerTubeRichGridItem,
+  InnerTubeRichItemContent,
   InnerTubeRichShelfRenderer,
   InnerTubeShelfRenderer,
   InnerTubeText,
@@ -22,6 +23,7 @@ import {
   guideResponseSchema,
   relatedChipDataSchema,
   relatedSectionDataSchema,
+  richItemDataSchema,
   richShelfContentsSchema,
   richShelfDataSchema,
   shelfContentSchema,
@@ -33,6 +35,10 @@ import {
 
 export interface RichGridData {
   contents?: InnerTubeRichGridItem[];
+}
+
+export interface RichItemData {
+  content?: InnerTubeRichItemContent;
 }
 
 export interface RichShelfData {
@@ -96,6 +102,10 @@ export function isRelatedChipData(value: unknown): value is RelatedChipData {
 
 export function isRichGridData(value: unknown): value is RichGridData {
   return gridDataSchema.safeParse(value).success;
+}
+
+export function isRichItemData(value: unknown): value is RichItemData {
+  return richItemDataSchema.safeParse(value).success;
 }
 
 export function isRichShelfData(value: unknown): value is RichShelfData {

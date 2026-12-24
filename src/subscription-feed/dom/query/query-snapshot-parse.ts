@@ -1,6 +1,6 @@
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
+import { elementData } from "@/subscription-feed/utils/element-data";
 import { isLockupViewModel, isShortsLockupViewModel, isVideoRenderer } from "@/subscription-feed/youtube-api/guards";
 import {
   parseLockupViewModel,
@@ -56,11 +56,7 @@ type AddRichItemToSnapshotParams = Prettify<
 >;
 
 export function addRichItemToSnapshot({ elItem, sectionTitle, bandIndex, snapshot }: AddRichItemToSnapshotParams) {
-  if (!isPolymerElement(elItem)) {
-    return;
-  }
-
-  const parsed = richItemDataSchema.safeParse(elItem.data);
+  const parsed = richItemDataSchema.safeParse(elementData(elItem));
   const content = parsed.success ? parsed.data.content : undefined;
   if (!content) {
     return;

@@ -12,7 +12,7 @@ declare global {
 }
 
 export function isPolymerElement(element: Element): element is PolymerElement {
-  return "data" in element;
+  return "data" in element && "set" in element && typeof element.set === "function";
 }
 
 // Synchronous flush needed inside view-transition callbacks, where rAF stalls until the transition times out.

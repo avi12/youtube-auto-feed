@@ -1,8 +1,8 @@
 import { isInViewport } from "@/subscription-feed/dom/animations";
-import { GRID_ITEM_SELECTOR, type RichItemElement } from "@/subscription-feed/dom/mirror/mirror-constants";
-import { thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
+import { GRID_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
+import { contentFromTile, thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
 import { findThumbnailImgInItem } from "@/subscription-feed/dom/update/thumbnail-locate";
-import { videoIdFromData } from "@/subscription-feed/utils/video-id";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 // Dev-only watchdog for the "updated thumbnail flashes blank" report. Every scan it inspects each
 // in-viewport tile: a painted <img> that has gone empty or decodes to zero width is blank. A blank
@@ -49,20 +49,21 @@ interface BlankTile {
 
 function collectBlankTiles() {
   const blanks: BlankTile[] = [];
-  for (const elItem of document.querySelectorAll<RichItemElement>(GRID_ITEM_SELECTOR)) {
+  for (const elItem of document.querySelectorAll<HTMLElement>(GRID_ITEM_SELECTOR)) {
     if (!isInViewport(elItem)) {
       continue;
     }
 
     const elImg = findThumbnailImgInItem(elItem);
-    const videoId = videoIdFromData(elItem.data);
+    const videoId = videoIdFromElement(elItem);
     if (!elImg || !videoId || !isImgBlank(elImg)) {
       continue;
     }
 
+    const content = contentFromTile(elItem);
     blanks.push({
       videoId,
-      dataUrl: elItem.data.content ? thumbnailUrlFromContent(elItem.data.content) : "",
+      dataUrl: content ? thumbnailUrlFromContent(content) : "",
       paintedSrc: elImg.getAttribute("src") ?? ""
     });
   }

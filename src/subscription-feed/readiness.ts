@@ -2,18 +2,17 @@ import { createGuard } from "@/shared/zod-guard";
 
 import { GRID_SELECTOR, RICH_ITEM_SELECTOR } from "./dom/mirror/mirror-constants";
 import type { PolymerElement } from "./types/polymer";
-import { isPolymerElement } from "./utils/polymer";
-import { isChannelVideoPlayerRenderer, isRichGridData } from "./youtube-api/guards";
-import { gridVideoDataSchema, richItemDataSchema } from "./youtube-api/schemas";
+import { elementData } from "./utils/element-data";
+import { isChannelVideoPlayerRenderer, isRichGridData, isRichItemData } from "./youtube-api/guards";
+import { gridVideoDataSchema } from "./youtube-api/schemas";
 
-const isRichItemData = createGuard(richItemDataSchema);
 const isGridVideoData = createGuard(gridVideoDataSchema);
 
 export function isDomContentReady() {
   const elShelf = document.querySelector<HTMLElement>("ytd-rich-shelf-renderer");
   if (elShelf) {
-    const elItem = elShelf.querySelector<PolymerElement>(RICH_ITEM_SELECTOR);
-    const isShelfItemHydrated = !!elItem && isRichItemData(elItem.data);
+    const elItem = elShelf.querySelector(RICH_ITEM_SELECTOR);
+    const isShelfItemHydrated = !!elItem && isRichItemData(elementData(elItem));
     if (isShelfItemHydrated) {
       return true;
     }
@@ -22,8 +21,7 @@ export function isDomContentReady() {
   const elGridContents = document.querySelector("ytd-rich-grid-renderer > #contents");
   if (elGridContents) {
     for (const elChild of elGridContents.children) {
-      const isHydratedGridItem =
-        elChild.tagName === "YTD-RICH-ITEM-RENDERER" && isPolymerElement(elChild) && isRichItemData(elChild.data);
+      const isHydratedGridItem = elChild.tagName === "YTD-RICH-ITEM-RENDERER" && isRichItemData(elementData(elChild));
       if (isHydratedGridItem) {
         return true;
       }
@@ -41,8 +39,8 @@ export function isDomContentReady() {
     }
   }
 
-  const elGridItem = document.querySelector<PolymerElement>("ytd-grid-video-renderer");
-  return !!elGridItem && isGridVideoData(elGridItem.data);
+  const elGridItem = document.querySelector("ytd-grid-video-renderer");
+  return !!elGridItem && isGridVideoData(elementData(elGridItem));
 }
 
 // Readiness for the page-agnostic metadata updater: the subscriptions/rich grid is hydrated, or a
@@ -53,6 +51,6 @@ export function isGenericContentReady() {
     return true;
   }
 
-  const elTrailer = document.querySelector<PolymerElement>("ytd-channel-video-player-renderer");
-  return !!elTrailer && isChannelVideoPlayerRenderer(elTrailer.data);
+  const elTrailer = document.querySelector("ytd-channel-video-player-renderer");
+  return !!elTrailer && isChannelVideoPlayerRenderer(elementData(elTrailer));
 }

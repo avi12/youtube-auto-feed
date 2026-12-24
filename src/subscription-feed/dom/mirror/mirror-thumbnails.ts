@@ -1,12 +1,11 @@
 import { nextFrame } from "@/subscription-feed/dom/animations";
-import { avatarUrlFromContent, thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
+import { avatarUrlFromContent, contentFromTile, thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
 
 import {
   GRID_ITEM_SELECTOR,
   NEW_THUMBNAIL_DECODE_CAP_FRAMES,
   REBIND_FRAME_POLL_MAX,
   REBIND_MICROTASK_POLL_MAX,
-  type RichItemElement,
   THUMBNAIL_REASSERT_FRAMES_MAX,
   THUMBNAIL_STABLE_FRAMES
 } from "./mirror-constants";
@@ -47,14 +46,17 @@ function decodeThumbnail(url: string) {
   return img.decode().catch(() => {});
 }
 
-function staleThumbnailImgs({ elItem, thumbnailUrl }: { elItem: RichItemElement; thumbnailUrl: string }) {
+function staleThumbnailImgs({ elItem, thumbnailUrl }: { elItem: HTMLElement; thumbnailUrl: string }) {
   return thumbnailImgsInItem(elItem).filter(elImg => pathWithoutQuery(elImg.src) !== pathWithoutQuery(thumbnailUrl));
 }
 
 export function repaintInlineThumbnails() {
   let correctionCount = 0;
-  for (const elItem of document.querySelectorAll<RichItemElement>(GRID_ITEM_SELECTOR)) {
-    const { content } = elItem.data;
+  for (const elItem of document.querySelectorAll<HTMLElement>(GRID_ITEM_SELECTOR)) {
+    const content = contentFromTile(elItem);
+    if (!content) {
+      continue;
+    }
 
     const thumbnailUrl = thumbnailUrlFromContent(content);
     if (thumbnailUrl) {

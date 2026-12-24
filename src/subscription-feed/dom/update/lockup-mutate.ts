@@ -5,6 +5,7 @@ import { findRichItemIndex } from "@/subscription-feed/dom/rich-item";
 import type { LockupViewModel } from "@/subscription-feed/types/innertube";
 import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
+import { elementData } from "@/subscription-feed/utils/element-data";
 import {
   isLockupViewModel,
   isRichGridData,
@@ -19,7 +20,7 @@ import { mutateLockupViewModelInPlace } from "./lockup-mutate-in-place";
 
 type MutateLockupMetadataParams = Prettify<{
   videoId: string;
-  elItem: PolymerElement;
+  elItem: HTMLElement;
   incoming: Prettify<LockupViewModel>;
   preserveContentImage: boolean;
 }>;
@@ -67,8 +68,9 @@ export function mutateLockupMetadata({ videoId, elItem, incoming, preserveConten
     });
   }
 
-  if (isLockupItemData(elItem.data)) {
-    mutateOne(elItem.data.content.lockupViewModel);
+  const itemData = elementData(elItem);
+  if (isLockupItemData(itemData)) {
+    mutateOne(itemData.content.lockupViewModel);
   }
 
   mutateLockupsInContainers({

@@ -1,6 +1,5 @@
 import type { Prettify } from "@/subscription-feed/types/prettify";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
-import { videoIdFromData } from "@/subscription-feed/utils/video-id";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 import { GRID_ITEM_SELECTOR } from "./mirror-constants";
 import { isInReflowZone } from "./mirror-elements";
@@ -13,12 +12,11 @@ type PinSurvivorsParams = Prettify<{
 
 export function pinSurvivorsToOldRects({ oldRects, newlyInsertedIds }: PinSurvivorsParams) {
   for (const elItem of document.querySelectorAll<HTMLElement>(GRID_ITEM_SELECTOR)) {
-    const isNotSurvivor = !isInReflowZone(elItem) || !isPolymerElement(elItem);
-    if (isNotSurvivor) {
+    if (!isInReflowZone(elItem)) {
       continue;
     }
 
-    const videoId = videoIdFromData(elItem.data);
+    const videoId = videoIdFromElement(elItem);
     const isPinnable = !!videoId && !newlyInsertedIds.has(videoId) && oldRects.has(videoId);
     if (!isPinnable) {
       continue;

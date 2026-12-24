@@ -1,7 +1,7 @@
 import { RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
+import { elementData } from "@/subscription-feed/utils/element-data";
 import { isChannelVideoPlayerRenderer, isVideoRenderer } from "@/subscription-feed/youtube-api/guards";
 import { parseChannelVideoPlayer, parseRenderer } from "@/subscription-feed/youtube-api/parse-video";
 
@@ -23,16 +23,13 @@ export function readGenericDomSnapshot() {
   }
 
   for (const elItem of document.querySelectorAll<HTMLElement>("ytd-grid-video-renderer")) {
-    if (!isPolymerElement(elItem)) {
-      continue;
-    }
-
-    if (!isVideoRenderer(elItem.data)) {
+    const renderer = elementData(elItem);
+    if (!isVideoRenderer(renderer)) {
       continue;
     }
 
     const parsed = parseRenderer({
-      renderer: elItem.data,
+      renderer,
       sectionTitle: "",
       bandIndex: 0
     });
@@ -42,15 +39,12 @@ export function readGenericDomSnapshot() {
   }
 
   for (const elTrailer of document.querySelectorAll<HTMLElement>("ytd-channel-video-player-renderer")) {
-    if (!isPolymerElement(elTrailer)) {
+    const player = elementData(elTrailer);
+    if (!isChannelVideoPlayerRenderer(player)) {
       continue;
     }
 
-    if (!isChannelVideoPlayerRenderer(elTrailer.data)) {
-      continue;
-    }
-
-    const parsed = parseChannelVideoPlayer(elTrailer.data);
+    const parsed = parseChannelVideoPlayer(player);
     if (parsed && !snapshot.has(parsed.videoId)) {
       snapshot.set(parsed.videoId, parsed);
     }

@@ -1,6 +1,5 @@
 import type { PolymerElement } from "@/subscription-feed/types/polymer";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
-import { videoIdFromData } from "@/subscription-feed/utils/video-id";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 import { isRichShelfData } from "@/subscription-feed/youtube-api/guards";
 
 import { GRID_ITEM_SELECTOR, REFLOW_MARGIN_BELOW_PX } from "./mirror-constants";
@@ -48,12 +47,11 @@ export function isInReflowZone(elItem: HTMLElement) {
 export function recordReflowZoneRects() {
   const rects = new Map<string, DOMRect>();
   for (const elItem of document.querySelectorAll<HTMLElement>(GRID_ITEM_SELECTOR)) {
-    const isNotMirrorable = !isInReflowZone(elItem) || !isPolymerElement(elItem);
-    if (isNotMirrorable) {
+    if (!isInReflowZone(elItem)) {
       continue;
     }
 
-    const videoId = videoIdFromData(elItem.data);
+    const videoId = videoIdFromElement(elItem);
     if (videoId) {
       rects.set(videoId, elItem.getBoundingClientRect());
     }

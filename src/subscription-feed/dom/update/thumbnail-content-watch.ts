@@ -1,7 +1,7 @@
 import { toHex } from "@/shared/hex";
 import { isInViewport } from "@/subscription-feed/dom/animations";
-import { GRID_ITEM_SELECTOR, type RichItemElement } from "@/subscription-feed/dom/mirror/mirror-constants";
-import { thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
+import { GRID_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
+import { contentFromTile, thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 
 import { repointDeadThumbnail } from "./thumbnail-heal";
@@ -137,13 +137,14 @@ interface VisibleThumbnail {
 
 function collectVisibleThumbnails() {
   const visible: VisibleThumbnail[] = [];
-  for (const elItem of document.querySelectorAll<RichItemElement>(GRID_ITEM_SELECTOR)) {
+  for (const elItem of document.querySelectorAll<HTMLElement>(GRID_ITEM_SELECTOR)) {
     if (!isInViewport(elItem)) {
       continue;
     }
 
     const elImg = findThumbnailImgInItem(elItem);
-    const url = elItem.data.content ? thumbnailUrlFromContent(elItem.data.content) : "";
+    const content = contentFromTile(elItem);
+    const url = content ? thumbnailUrlFromContent(content) : "";
     if (elImg && url) {
       visible.push({
         elImg,

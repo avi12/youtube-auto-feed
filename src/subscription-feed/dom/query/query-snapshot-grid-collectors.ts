@@ -1,6 +1,6 @@
-import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
+import { elementData } from "@/subscription-feed/utils/element-data";
 import { isVideoRenderer } from "@/subscription-feed/youtube-api/guards";
 import { parseRenderer } from "@/subscription-feed/youtube-api/parse-video";
 
@@ -41,8 +41,8 @@ export function collectInlineGridVideos(snapshot: Map<string, Prettify<VideoSnap
 }
 
 export function collectFallbackGridVideos(snapshot: Map<string, Prettify<VideoSnapshot>>) {
-  for (const elGridVideo of document.querySelectorAll<PolymerElement>("ytd-grid-video-renderer")) {
-    const gridVideoData = elGridVideo.data;
+  for (const elGridVideo of document.querySelectorAll("ytd-grid-video-renderer")) {
+    const gridVideoData = elementData(elGridVideo);
     if (!isVideoRenderer(gridVideoData)) {
       continue;
     }

@@ -1,15 +1,11 @@
-import {
-  absenceCountByVideoId,
-  GRID_ITEM_SELECTOR,
-  type RichItemElement
-} from "@/subscription-feed/dom/mirror/mirror-constants";
+import { absenceCountByVideoId, GRID_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
 import { badgeExpiryByVideoId, seenVideoIds } from "@/subscription-feed/dom/new-badge/new-badge";
-import { thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
+import { contentFromTile, thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
 import { reconcileVisibleThumbnails } from "@/subscription-feed/dom/update/thumbnail-content-watch";
 import { findThumbnailImgInItem } from "@/subscription-feed/dom/update/thumbnail-locate";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
-import { videoIdFromData } from "@/subscription-feed/utils/video-id";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 import { type BlankReportEntry, startBlankThumbnailDetector } from "./blank-detector";
 import type { MonitorContext, MonitorState } from "./polling-state";
@@ -51,8 +47,8 @@ interface YtafDebug {
 }
 
 function findGridItem(videoId: string) {
-  for (const elItem of document.querySelectorAll<RichItemElement>(GRID_ITEM_SELECTOR)) {
-    if (videoIdFromData(elItem.data) === videoId) {
+  for (const elItem of document.querySelectorAll<HTMLElement>(GRID_ITEM_SELECTOR)) {
+    if (videoIdFromElement(elItem) === videoId) {
       return elItem;
     }
   }
@@ -63,7 +59,8 @@ function findGridItem(videoId: string) {
 // live grid data, the painted <img>, the content-watch hash, and the pagination-absence counter.
 function inspectVideo({ state, videoId }: { state: MonitorState; videoId: string }) {
   const elItem = findGridItem(videoId);
-  const dataUrl = elItem?.data.content ? thumbnailUrlFromContent(elItem.data.content) : "";
+  const content = elItem ? contentFromTile(elItem) : undefined;
+  const dataUrl = content ? thumbnailUrlFromContent(content) : "";
   const elImg = elItem ? findThumbnailImgInItem(elItem) : null;
   const paintedSrc = elImg?.getAttribute("src") ?? null;
   return {

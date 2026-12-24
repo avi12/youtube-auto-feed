@@ -2,7 +2,7 @@ import { isInViewport, nextFrame } from "@/subscription-feed/dom/animations";
 import type { InnerTubeRichGridItem } from "@/subscription-feed/types/innertube";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import { flushPolymerRender, isPolymerElement } from "@/subscription-feed/utils/polymer";
-import { videoIdFromData } from "@/subscription-feed/utils/video-id";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 import { RICH_ITEM_SELECTOR, SURVIVOR_GLIDE_EASING, SURVIVOR_SHIFT_MS } from "./mirror-constants";
 import { playEntrance } from "./mirror-entrances";
@@ -32,10 +32,6 @@ const MILLISECONDS_PER_FRAME = 1000 / 60;
 const PROMOTION_POLL_FRAMES = 8;
 const GLIDE_FRAME_BUFFER = 4;
 
-function shelfItemId(elItem: HTMLElement) {
-  return isPolymerElement(elItem) ? videoIdFromData(elItem.data) : null;
-}
-
 function isVisibleToUser(elItem: HTMLElement) {
   return elItem.offsetWidth > 0 && elItem.offsetHeight > 0;
 }
@@ -62,7 +58,7 @@ function recordVisiblePositions({ elShelf, elContents }: RecordVisiblePositionsP
   const positions = new Map<string, RelativePosition>();
   const contentsRect = elContents.getBoundingClientRect();
   for (const elItem of visibleShelfItems(elShelf)) {
-    const videoId = shelfItemId(elItem);
+    const videoId = videoIdFromElement(elItem);
     if (!videoId) {
       continue;
     }
@@ -97,7 +93,7 @@ function pinSurvivors({ elShelf, elContents, beforePositions }: PinSurvivorsPara
   const contentsRect = elContents.getBoundingClientRect();
   const elGliders: HTMLElement[] = [];
   for (const elItem of visibleShelfItems(elShelf)) {
-    const videoId = shelfItemId(elItem);
+    const videoId = videoIdFromElement(elItem);
     const before = videoId ? beforePositions.get(videoId) : undefined;
     if (!before) {
       continue;
@@ -128,7 +124,7 @@ function enterInsertedTiles({
   insertedVideoIds
 }: Pick<AnimateShelfWriteParams, "elShelf" | "insertedVideoIds">) {
   for (const elItem of visibleShelfItems(elShelf)) {
-    const videoId = shelfItemId(elItem);
+    const videoId = videoIdFromElement(elItem);
     if (videoId && insertedVideoIds.has(videoId)) {
       elItem.style.opacity = "";
       playEntrance(elItem);
@@ -149,7 +145,7 @@ export async function animateShelfWrite({
   }
 
   const elRemovedTiles = shelfItems(elShelf).filter(elItem => {
-    const videoId = shelfItemId(elItem);
+    const videoId = videoIdFromElement(elItem);
     return !!videoId && removedVideoIds.has(videoId) && isVisibleToUser(elItem);
   });
   // Only animate what the user can see. A removal tucked in a collapsed shelf's hidden rows, or a write
@@ -221,7 +217,7 @@ async function glideNewlyVisible({
 }: GlideNewlyVisibleParams) {
   for (let iFrame = 0; iFrame < PROMOTION_POLL_FRAMES; iFrame++) {
     const elPromoted = visibleShelfItems(elShelf).filter(elItem => {
-      const videoId = shelfItemId(elItem);
+      const videoId = videoIdFromElement(elItem);
       return !!videoId && !beforePositions.has(videoId) && !insertedVideoIds.has(videoId);
     });
     if (elPromoted.length > 0) {

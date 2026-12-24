@@ -2,9 +2,9 @@ import { isInViewport, nextFrame } from "@/subscription-feed/dom/animations";
 import { isExtensionEnabled } from "@/subscription-feed/settings-state";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import { type IronDropdownElement, isIronDropdown } from "@/subscription-feed/utils/polymer";
-import { videoIdFromData } from "@/subscription-feed/utils/video-id";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
-import { RICH_ITEM_SELECTOR, type RichItemElement } from "./mirror-constants";
+import { RICH_ITEM_SELECTOR } from "./mirror-constants";
 import { glideToRest, isInGlide, pinAtOffset, waitForGlide } from "./mirror-glide";
 
 // A tile's "More actions" menu is a fixed-position dropdown lined up with the tile's menu button when it
@@ -22,7 +22,7 @@ import { glideToRest, isInGlide, pinAtOffset, waitForGlide } from "./mirror-glid
 type OpenMenu = Prettify<{
   elDropdown: IronDropdownElement;
   elAnchor: Element;
-  elItem: RichItemElement;
+  elItem: HTMLElement;
   videoId: string;
   buttonLabel: string;
 }>;
@@ -42,8 +42,8 @@ function recordOpenedMenu(event: Event) {
 
   const elAnchor = elDropdown.positionTarget;
   const elButton = elAnchor.matches("button") ? elAnchor : elAnchor.querySelector("button");
-  const elItem = elButton?.closest<RichItemElement>(RICH_ITEM_SELECTOR);
-  const videoId = elItem && videoIdFromData(elItem.data);
+  const elItem = elButton?.closest<HTMLElement>(RICH_ITEM_SELECTOR);
+  const videoId = elItem && videoIdFromElement(elItem);
   const buttonLabel = elButton?.getAttribute("aria-label");
   if (!elItem || !videoId || !buttonLabel) {
     return;
@@ -82,7 +82,7 @@ function distanceBetweenCenters({ left, right }: { left: DOMRect; right: DOMRect
 
 type MenuTarget = Prettify<{
   elButton: HTMLElement;
-  elItem: RichItemElement;
+  elItem: HTMLElement;
 }>;
 
 type FindMenuTargetParams = Prettify<{
@@ -95,11 +95,11 @@ type FindMenuTargetParams = Prettify<{
 function findMenuTarget({ menu, menuRect }: FindMenuTargetParams) {
   const { elItem, videoId, buttonLabel } = menu;
   const buttonSelector = `button[aria-label="${CSS.escape(buttonLabel)}"]`;
-  const isItemShowingVideo = elItem.isConnected && videoIdFromData(elItem.data) === videoId;
+  const isItemShowingVideo = elItem.isConnected && videoIdFromElement(elItem) === videoId;
   const elCandidates = isItemShowingVideo
     ? [elItem]
-    : [...document.querySelectorAll<RichItemElement>(RICH_ITEM_SELECTOR)].filter(
-        elCandidate => videoIdFromData(elCandidate.data) === videoId
+    : [...document.querySelectorAll<HTMLElement>(RICH_ITEM_SELECTOR)].filter(
+        elCandidate => videoIdFromElement(elCandidate) === videoId
       );
   function distanceFromMenu({ elButton }: MenuTarget) {
     return distanceBetweenCenters({

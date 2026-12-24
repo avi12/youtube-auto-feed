@@ -1,4 +1,3 @@
-import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
 
 import { mutateLockupMetadata } from "./lockup-model";
@@ -7,7 +6,7 @@ import { applyProgressBarUpdate } from "./thumbnail";
 
 interface StaticLockupChangesParams {
   videoId: string;
-  elItem: PolymerElement;
+  elItem: HTMLElement;
   elLockup: HTMLElement;
   freshRawRenderer: VideoSnapshot["rawRenderer"];
   freshLockup: Parameters<typeof mutateLockupMetadata>[0]["incoming"] | null;

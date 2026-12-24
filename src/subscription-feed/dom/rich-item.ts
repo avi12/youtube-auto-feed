@@ -1,9 +1,11 @@
 import type { InnerTubeRichGridItem, InnerTubeRichItemContent } from "@/subscription-feed/types/innertube";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import { VideoStatus } from "@/subscription-feed/types/video";
+import { elementData } from "@/subscription-feed/utils/element-data";
 import { videoIdFromData } from "@/subscription-feed/utils/video-id";
 import {
   isLockupViewModel,
+  isRichItemData,
   isShortsLockupViewModel,
   isVideoRenderer,
   thumbnailUrlFromShortsLockup
@@ -15,6 +17,12 @@ export function videoIdFromRichItem(
   contentItem: Prettify<InnerTubeRichGridItem> | Record<string, unknown> | undefined
 ) {
   return videoIdFromData(contentItem?.richItemRenderer);
+}
+
+// The live renderer behind a tile, not a parsed copy: callers mutate it in place.
+export function contentFromTile(elItem: Element) {
+  const data = elementData(elItem);
+  return isRichItemData(data) ? data.content : undefined;
 }
 
 // YouTube Semi-Subscribe lists these and owns whether they stay listed, so they never go through the

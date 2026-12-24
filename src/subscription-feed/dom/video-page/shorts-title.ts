@@ -5,7 +5,7 @@ import {
   setNodeTextIfChanged
 } from "@/subscription-feed/dom/update/dissolve";
 import type { Prettify } from "@/subscription-feed/types/prettify";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
+import { elementData } from "@/subscription-feed/utils/element-data";
 import { reelWatchEndpointSchema } from "@/subscription-feed/youtube-api/schemas";
 
 import { updatePageTitle } from "./current-video";
@@ -24,11 +24,7 @@ const reelDataSchema = z.looseObject({
 
 function findReel(videoId: string) {
   for (const elReel of document.querySelectorAll(REEL_SELECTOR)) {
-    if (!isPolymerElement(elReel)) {
-      continue;
-    }
-
-    const reelData = reelDataSchema.safeParse(elReel.data);
+    const reelData = reelDataSchema.safeParse(elementData(elReel));
     if (reelData.success && reelData.data.command.reelWatchEndpoint.videoId === videoId) {
       return elReel;
     }

@@ -1,6 +1,5 @@
 import { isInViewport } from "@/subscription-feed/dom/animations";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
-import { videoIdFromData } from "@/subscription-feed/utils/video-id";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 import { GRID_ITEM_SELECTOR } from "./mirror-constants";
 import { findNewlyInsertedElements } from "./mirror-find-tiles";
@@ -11,11 +10,7 @@ export function animateNewEntrances(newlyInsertedIds: Set<string>) {
   }
 
   for (const elItem of document.querySelectorAll<HTMLElement>(GRID_ITEM_SELECTOR)) {
-    if (!isPolymerElement(elItem)) {
-      continue;
-    }
-
-    const videoId = videoIdFromData(elItem.data);
+    const videoId = videoIdFromElement(elItem);
     const isNewlyInserted = !!videoId && newlyInsertedIds.has(videoId);
     if (!isNewlyInserted) {
       continue;
@@ -49,12 +44,11 @@ export function hideNewInsertedTiles(newlyInsertedIds: Set<string>) {
   }
 
   for (const elItem of document.querySelectorAll<HTMLElement>(GRID_ITEM_SELECTOR)) {
-    const isNotEntrance = !isInViewport(elItem) || !isPolymerElement(elItem);
-    if (isNotEntrance) {
+    if (!isInViewport(elItem)) {
       continue;
     }
 
-    const videoId = videoIdFromData(elItem.data);
+    const videoId = videoIdFromElement(elItem);
     const isNewlyInserted = !!videoId && newlyInsertedIds.has(videoId);
     if (isNewlyInserted) {
       elItem.style.opacity = "0";

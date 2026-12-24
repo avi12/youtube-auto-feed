@@ -1,7 +1,7 @@
 import { RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
 import type { Prettify } from "@/subscription-feed/types/prettify";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
-import { videoIdFromData } from "@/subscription-feed/utils/video-id";
+import { elementData } from "@/subscription-feed/utils/element-data";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 import { isChannelVideoPlayerRenderer, isVideoRenderer } from "@/subscription-feed/youtube-api/guards";
 
 // Builds a videoId -> elements map in one DOM walk, used by the batched metadata-only poll so many
@@ -27,11 +27,7 @@ export function buildVideoElementMap() {
   const map = new Map<string, HTMLElement[]>();
 
   for (const elItem of document.querySelectorAll<HTMLElement>(RICH_ITEM_SELECTOR)) {
-    if (!isPolymerElement(elItem)) {
-      continue;
-    }
-
-    const videoId = videoIdFromData(elItem.data);
+    const videoId = videoIdFromElement(elItem);
     if (videoId) {
       appendToVideoElementMap({
         map,
@@ -41,11 +37,7 @@ export function buildVideoElementMap() {
     }
   }
   for (const elItem of document.querySelectorAll<HTMLElement>("ytd-grid-video-renderer")) {
-    if (!isPolymerElement(elItem)) {
-      continue;
-    }
-
-    const { data } = elItem;
+    const data = elementData(elItem);
     const videoId = isVideoRenderer(data) ? data.videoId : "";
     if (videoId) {
       appendToVideoElementMap({
@@ -56,11 +48,7 @@ export function buildVideoElementMap() {
     }
   }
   for (const elItem of document.querySelectorAll<HTMLElement>("ytd-channel-video-player-renderer")) {
-    if (!isPolymerElement(elItem)) {
-      continue;
-    }
-
-    const { data } = elItem;
+    const data = elementData(elItem);
     const videoId = isChannelVideoPlayerRenderer(data) ? data.videoId : "";
     if (videoId) {
       appendToVideoElementMap({

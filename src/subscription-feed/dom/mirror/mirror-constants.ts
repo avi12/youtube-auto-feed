@@ -1,5 +1,4 @@
 import type { InnerTubeRichGridItem } from "@/subscription-feed/types/innertube";
-import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 
 export const REBIND_MICROTASK_POLL_MAX = 20;
@@ -23,8 +22,6 @@ export const SURVIVOR_SHIFT_MS = 380;
 export const SURVIVOR_GLIDE_EASING = "cubic-bezier(0.4, 0, 0.2, 1)";
 export const REFLOW_MARGIN_BELOW_PX = 1200;
 export const absenceCountByVideoId = new Map<string, number>();
-
-export type RichItemElement = PolymerElement<NonNullable<InnerTubeRichGridItem["richItemRenderer"]>>;
 
 export type SetContentsParams = Prettify<{
   elGrid: HTMLElement;

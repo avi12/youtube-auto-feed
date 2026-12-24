@@ -1,9 +1,5 @@
 import { isElement } from "@/shared/dom-guards";
-import {
-  GRID_SELECTOR,
-  RICH_ITEM_SELECTOR,
-  type RichItemElement
-} from "@/subscription-feed/dom/mirror/mirror-constants";
+import { GRID_SELECTOR, RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
 import { videoIdFromRichItem } from "@/subscription-feed/dom/rich-item";
 import {
   type InnerTubeRichGridItem,
@@ -13,7 +9,7 @@ import {
 } from "@/subscription-feed/types/innertube";
 import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
-import { videoIdFromData, videoIdFromLockup } from "@/subscription-feed/utils/video-id";
+import { videoIdFromElement, videoIdFromLockup } from "@/subscription-feed/utils/video-id";
 import { isRichGridData } from "@/subscription-feed/youtube-api/guards";
 
 import { newBadgeText } from "./new-badge-text";
@@ -223,8 +219,8 @@ function dismissBadgeOfPressedVideo(event: Event) {
     return;
   }
 
-  const elItem = elTarget.closest<RichItemElement>(RICH_ITEM_SELECTOR);
-  const videoId = elItem && videoIdFromData(elItem.data);
+  const elItem = elTarget.closest(RICH_ITEM_SELECTOR);
+  const videoId = elItem && videoIdFromElement(elItem);
   if (!videoId || !badgeExpiryByVideoId.delete(videoId)) {
     return;
   }

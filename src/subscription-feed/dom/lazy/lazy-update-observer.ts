@@ -1,10 +1,8 @@
 import { isHtmlElement } from "@/shared/dom-guards";
 import { applyUpdate, isSwapHeldOffByHover } from "@/subscription-feed/dom/update/apply-targeted";
-import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
-import { videoIdFromData } from "@/subscription-feed/utils/video-id";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 const IDLE_CALLBACK_TIMEOUT_MS = 500;
 const LAZY_UPDATE_ROOT_MARGIN_PX = 300;
@@ -20,7 +18,7 @@ export const pendingUpdates = new Map<
 
 interface ApplyEntry {
   videoId: string;
-  elItem: PolymerElement;
+  elItem: HTMLElement;
   fresh: VideoSnapshot;
   previous?: VideoSnapshot;
 }
@@ -68,11 +66,7 @@ export function ensureObserver() {
         }
 
         const elItem = target;
-        if (!isPolymerElement(elItem)) {
-          continue;
-        }
-
-        const videoId = videoIdFromData(elItem.data);
+        const videoId = videoIdFromElement(elItem);
         if (!videoId) {
           continue;
         }

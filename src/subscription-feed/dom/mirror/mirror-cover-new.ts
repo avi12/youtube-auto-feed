@@ -1,7 +1,6 @@
 import { isInViewport } from "@/subscription-feed/dom/animations";
 import type { Prettify } from "@/subscription-feed/types/prettify";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
-import { videoIdFromData } from "@/subscription-feed/utils/video-id";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 import { GRID_ITEM_SELECTOR } from "./mirror-constants";
 import { thumbnailContainerInItem } from "./mirror-elements";
@@ -20,12 +19,11 @@ export function coverNewlyInsertedTiles({ newlyInsertedIds, newThumbnailUrls }: 
   }
 
   for (const elItem of document.querySelectorAll<HTMLElement>(GRID_ITEM_SELECTOR)) {
-    const isNotCoverCandidate = !isInViewport(elItem) || !isPolymerElement(elItem);
-    if (isNotCoverCandidate) {
+    if (!isInViewport(elItem)) {
       continue;
     }
 
-    const videoId = videoIdFromData(elItem.data);
+    const videoId = videoIdFromElement(elItem);
     const thumbnailUrl = videoId ? newThumbnailUrls.get(videoId) : "";
     const elThumbnail = thumbnailContainerInItem(elItem);
     if (!videoId || !newlyInsertedIds.has(videoId) || !thumbnailUrl || !elThumbnail) {

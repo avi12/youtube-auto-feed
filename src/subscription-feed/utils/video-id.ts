@@ -2,6 +2,8 @@ import { z } from "@/shared/zod";
 import { isVideoRenderer } from "@/subscription-feed/youtube-api/guards";
 import { richItemContentSchema } from "@/subscription-feed/youtube-api/schemas";
 
+import { elementData } from "./element-data";
+
 const nonEmptyStringOrNullSchema = z.string().min(1).nullable().catch(null);
 
 interface LockupIdentity {
@@ -42,6 +44,11 @@ export function videoIdFromData(data: unknown) {
   }
 
   return content.shortsLockupViewModel?.onTap?.innertubeCommand?.reelWatchEndpoint?.videoId || null;
+}
+
+// The video a tile shows right now.
+export function videoIdFromElement(element: Element) {
+  return videoIdFromData(elementData(element));
 }
 
 // Some lockup renderers expose videoId directly rather than contentId; either is the id, and this is

@@ -1,8 +1,7 @@
 import { RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
-import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
-import { isPolymerElement } from "@/subscription-feed/utils/polymer";
+import { elementData } from "@/subscription-feed/utils/element-data";
 import { isRichShelfRenderer, isShelfRenderer, isVideoRenderer } from "@/subscription-feed/youtube-api/guards";
 import { parseRenderer } from "@/subscription-feed/youtube-api/parse-video";
 
@@ -10,11 +9,7 @@ import { addRichItemToSnapshot } from "./query-snapshot-parse";
 
 export function collectRichShelfVideos(snapshot: Map<string, Prettify<VideoSnapshot>>) {
   for (const elShelf of document.querySelectorAll<HTMLElement>("ytd-rich-shelf-renderer")) {
-    if (!isPolymerElement(elShelf)) {
-      continue;
-    }
-
-    const shelfData = elShelf.data;
+    const shelfData = elementData(elShelf);
     const sectionTitle = isRichShelfRenderer(shelfData) ? (shelfData.title?.runs?.[0]?.text ?? "") : "";
     for (const elItem of elShelf.querySelectorAll<HTMLElement>(RICH_ITEM_SELECTOR)) {
       addRichItemToSnapshot({
@@ -29,14 +24,10 @@ export function collectRichShelfVideos(snapshot: Map<string, Prettify<VideoSnaps
 
 export function collectLegacyShelfVideos(snapshot: Map<string, Prettify<VideoSnapshot>>) {
   for (const elShelf of document.querySelectorAll<HTMLElement>("ytd-shelf-renderer")) {
-    if (!isPolymerElement(elShelf)) {
-      continue;
-    }
-
-    const shelfData = elShelf.data;
+    const shelfData = elementData(elShelf);
     const sectionTitle = isShelfRenderer(shelfData) ? (shelfData.title?.runs?.[0]?.text ?? "") : "";
-    for (const elItem of elShelf.querySelectorAll<PolymerElement>("ytd-grid-video-renderer")) {
-      const rawRenderer = elItem.data;
+    for (const elItem of elShelf.querySelectorAll("ytd-grid-video-renderer")) {
+      const rawRenderer = elementData(elItem);
       if (!isVideoRenderer(rawRenderer)) {
         continue;
       }
