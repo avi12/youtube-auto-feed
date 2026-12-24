@@ -66,7 +66,8 @@ function setWidth(width) {
 
 const HELPERS = `
   const tiles = () => [...document.querySelectorAll('ytd-rich-grid-renderer > #contents > ytd-rich-item-renderer')];
-  const idOf = el => el?.data?.content?.lockupViewModel?.contentId ?? null;
+  const dataOf = el => (typeof el?.data === 'symbol' ? el.rawProps.data() : el?.data);
+  const idOf = el => dataOf(el)?.content?.lockupViewModel?.contentId ?? null;
   const tileOf = id => tiles().find(el => idOf(el) === id);
   const openDropdown = () => [...document.querySelectorAll('tp-yt-iron-dropdown')].find(d => d.opened);
   const rectOf = el => { const r = el.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)]; };
@@ -226,8 +227,9 @@ await clickMenuOfTile(1);
 await evaluate(
   `(async () => { ${HELPERS}
   const tile = openDropdown().positionTarget.closest('ytd-rich-item-renderer');
-  const data = tile.data;
-  tile.set('data', { ...data, content: { ...data.content, lockupViewModel: structuredClone(data.content.lockupViewModel) } });
+  const data = dataOf(tile);
+  const rewritten = { ...data, content: { ...data.content, lockupViewModel: structuredClone(data.content.lockupViewModel) } };
+  if (typeof tile.set === 'function') { tile.set('data', rewritten); } else { tile.data = rewritten; }
   await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
 })()`
 );
