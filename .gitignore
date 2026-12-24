@@ -19,6 +19,7 @@ stats-*.json
 .svelte-check/
 .fallow/
 user-profiles/
+.chrome-for-testing/
 
 # Credentials - never commit
 youtube-auto-feed-drive-upload.json
