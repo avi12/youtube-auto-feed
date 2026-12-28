@@ -1,7 +1,7 @@
 import { isInViewport } from "@/subscription-feed/dom/animations";
-import { GRID_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
 import { contentFromTile, thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
-import { findThumbnailImgInItem } from "@/subscription-feed/dom/update/thumbnail-locate";
+import { GRID_ITEM_SELECTOR } from "@/subscription-feed/dom/selectors";
+import { findThumbnailImg } from "@/subscription-feed/dom/update/thumbnail-locate";
 import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 // Dev-only watchdog for the "updated thumbnail flashes blank" report. Every scan it inspects each
@@ -13,61 +13,54 @@ import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 const BLANK_SCAN_INTERVAL_MS = 2 * 1000;
 const PERSISTENT_BLANK_REPORT_MS = 4 * 1000;
 
-interface BlankEvent {
-  videoId: string;
-  blankSince: number;
+interface BlankTile {
   dataUrl: string;
   paintedSrc: string;
+}
+
+interface BlankEvent {
+  tile: BlankTile;
+  blankSince: number;
   isReported: boolean;
 }
 
-export interface BlankReportEntry {
+interface BlankReportEntry extends BlankTile {
   videoId: string;
   durationMs: number;
-  dataUrl: string;
-  paintedSrc: string;
   isPersistent: boolean;
 }
 
 const blankByVideoId = new Map<string, BlankEvent>();
 const reportLog: BlankReportEntry[] = [];
 
-function isImgBlank(elImg: HTMLImageElement) {
-  const src = elImg.getAttribute("src") ?? "";
-  if (src === "") {
-    return true;
-  }
-
-  return elImg.complete && elImg.naturalWidth === 0;
-}
-
-interface BlankTile {
-  videoId: string;
-  dataUrl: string;
-  paintedSrc: string;
+export function readTilePicture(elItem: HTMLElement) {
+  const elImg = findThumbnailImg(elItem);
+  const content = contentFromTile(elItem);
+  return {
+    elImg,
+    dataUrl: content ? thumbnailUrlFromContent(content) : "",
+    paintedSrc: elImg?.getAttribute("src") ?? null
+  };
 }
 
 function collectBlankTiles() {
-  const blanks: BlankTile[] = [];
+  const blankTiles = new Map<string, BlankTile>();
   for (const elItem of document.querySelectorAll<HTMLElement>(GRID_ITEM_SELECTOR)) {
     if (!isInViewport(elItem)) {
       continue;
     }
 
-    const elImg = findThumbnailImgInItem(elItem);
     const videoId = videoIdFromElement(elItem);
-    if (!elImg || !videoId || !isImgBlank(elImg)) {
-      continue;
+    const { elImg, dataUrl, paintedSrc } = readTilePicture(elItem);
+    const isBlank = !!elImg && (!paintedSrc || (elImg.complete && elImg.naturalWidth === 0));
+    if (videoId && isBlank) {
+      blankTiles.set(videoId, {
+        dataUrl,
+        paintedSrc: paintedSrc ?? ""
+      });
     }
-
-    const content = contentFromTile(elItem);
-    blanks.push({
-      videoId,
-      dataUrl: content ? thumbnailUrlFromContent(content) : "",
-      paintedSrc: elImg.getAttribute("src") ?? ""
-    });
   }
-  return blanks;
+  return blankTiles;
 }
 
 function recordEntry(entry: BlankReportEntry) {
@@ -78,48 +71,31 @@ function recordEntry(entry: BlankReportEntry) {
 
 function scanForBlankThumbnails() {
   const now = performance.now();
-  const blankIds = new Set<string>();
-  for (const { videoId, dataUrl, paintedSrc } of collectBlankTiles()) {
-    blankIds.add(videoId);
-    const existing = blankByVideoId.get(videoId);
-    if (!existing) {
+  const blankTiles = collectBlankTiles();
+  for (const [videoId, tile] of blankTiles) {
+    if (!blankByVideoId.has(videoId)) {
       blankByVideoId.set(videoId, {
-        videoId,
+        tile,
         blankSince: now,
-        dataUrl,
-        paintedSrc,
         isReported: false
-      });
-      continue;
-    }
-
-    const isPersistent = now - existing.blankSince >= PERSISTENT_BLANK_REPORT_MS;
-    if (isPersistent && !existing.isReported) {
-      existing.isReported = true;
-      recordEntry({
-        videoId,
-        durationMs: Math.round(now - existing.blankSince),
-        dataUrl,
-        paintedSrc,
-        isPersistent: true
       });
     }
   }
 
   for (const [videoId, event] of blankByVideoId) {
-    if (blankIds.has(videoId)) {
-      continue;
+    const isPersistent = blankTiles.has(videoId);
+    if (!isPersistent) {
+      blankByVideoId.delete(videoId);
     }
 
-    blankByVideoId.delete(videoId);
-
-    if (!event.isReported) {
+    const isReportDue = !isPersistent || now - event.blankSince >= PERSISTENT_BLANK_REPORT_MS;
+    if (isReportDue && !event.isReported) {
+      event.isReported = true;
       recordEntry({
+        ...(blankTiles.get(videoId) ?? event.tile),
         videoId,
         durationMs: Math.round(now - event.blankSince),
-        dataUrl: event.dataUrl,
-        paintedSrc: event.paintedSrc,
-        isPersistent: false
+        isPersistent
       });
     }
   }

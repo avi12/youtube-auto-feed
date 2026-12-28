@@ -1,18 +1,24 @@
+import { LOCKUP_SELECTOR } from "@/subscription-feed/dom/selectors";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 
 // Locating the thumbnail <img> across shadow-DOM lockups and legacy markup.
 
-const THUMBNAIL_VIEW_MODEL_TAG = "yt-thumbnail-view-model";
-
-type FindImgInYtImagesParams = Prettify<{
+type FindImgParams = Prettify<{
   root: ShadowRoot | HTMLElement;
-  selector: string;
+  ytImageSelector: string;
 }>;
 
-function findImgInYtImages({ root, selector }: FindImgInYtImagesParams) {
-  for (const elYtImage of root.querySelectorAll<HTMLElement>(selector)) {
-    const elImg =
-      elYtImage.shadowRoot?.querySelector<HTMLImageElement>("img") ?? elYtImage.querySelector<HTMLImageElement>("img");
+function findImg({ root, ytImageSelector }: FindImgParams) {
+  // Prefer yt-thumbnail-view-model's <img> (a shorts lockup has nothing else) over a bare yt-image, which
+  // may be a channel avatar or a lazy slot left mid-rebind - writing src to a non-visible yt-image leaves
+  // the tile showing the wrong image.
+  const elThumbnailViewModelImg = root.querySelector<HTMLImageElement>("yt-thumbnail-view-model img");
+  if (elThumbnailViewModelImg) {
+    return elThumbnailViewModelImg;
+  }
+
+  for (const elYtImage of root.querySelectorAll<HTMLElement>(ytImageSelector)) {
+    const elImg = elYtImage.shadowRoot?.querySelector("img") ?? elYtImage.querySelector("img");
     if (elImg) {
       return elImg;
     }
@@ -20,39 +26,20 @@ function findImgInYtImages({ root, selector }: FindImgInYtImagesParams) {
   return null;
 }
 
-export function findThumbnailImg(elLockup: HTMLElement) {
-  const root: ShadowRoot | HTMLElement = elLockup.shadowRoot ?? elLockup;
-  // Prefer yt-thumbnail-view-model's <img> over a bare yt-image (channel avatar or lazy slot
-  // left mid-rebind) - writing src to a non-visible yt-image leaves the tile showing the wrong image.
-  const elThumbnailViewModelImg = root.querySelector<HTMLImageElement>("yt-thumbnail-view-model img");
-  if (elThumbnailViewModelImg) {
-    return elThumbnailViewModelImg;
-  }
-
-  return findImgInYtImages({
-    root,
-    selector: "yt-image"
-  });
-}
-
-export function findThumbnailImgInItem(elItem: HTMLElement) {
-  const elLockup = elItem.querySelector<HTMLElement>("yt-lockup-view-model");
-  if (elLockup) {
-    const elImg = findThumbnailImg(elLockup);
-    if (elImg) {
-      return elImg;
-    }
-  }
-
-  // A shorts lockup nests its <img> in a bare yt-thumbnail-view-model with no lockup or
-  // ytd-thumbnail wrapper.
-  const elThumbnailViewModelImg = elItem.querySelector<HTMLImageElement>(`${THUMBNAIL_VIEW_MODEL_TAG} img`);
-  if (elThumbnailViewModelImg) {
-    return elThumbnailViewModelImg;
-  }
-
-  return findImgInYtImages({
-    root: elItem,
-    selector: "ytd-thumbnail yt-image"
-  });
+// Takes a feed tile, or a lockup that stands on its own.
+export function findThumbnailImg(elTile: HTMLElement) {
+  const elLockup = elTile.matches(LOCKUP_SELECTOR) ? elTile : elTile.querySelector<HTMLElement>(LOCKUP_SELECTOR);
+  const elLockupImg =
+    elLockup &&
+    findImg({
+      root: elLockup.shadowRoot ?? elLockup,
+      ytImageSelector: "yt-image"
+    });
+  return (
+    elLockupImg ??
+    findImg({
+      root: elTile,
+      ytImageSelector: "ytd-thumbnail yt-image"
+    })
+  );
 }

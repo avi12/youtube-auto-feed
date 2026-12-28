@@ -57,30 +57,25 @@ function healableThumbnailFrom(src: string) {
     return null;
   }
 
-  for (const [family, defaultFile] of DEFAULT_FILE_BY_FAMILY) {
-    const isNotHealableFile = !file.startsWith(family) || file === defaultFile;
-    if (isNotHealableFile) {
-      continue;
-    }
-
-    return {
-      pathKey: `${videoId}/${file}`,
-      fallbackUrl: `https://i.ytimg.com/vi/${videoId}/${defaultFile}`
-    };
-  }
-
-  return null;
+  const defaultFile = DEFAULT_FILE_BY_FAMILY.find(
+    ([family, familyDefault]) => file.startsWith(family) && file !== familyDefault
+  )?.[1];
+  return defaultFile
+    ? {
+        pathKey: `${videoId}/${file}`,
+        fallbackUrl: `https://i.ytimg.com/vi/${videoId}/${defaultFile}`
+      }
+    : null;
 }
 
 export function repointDeadThumbnail(elImg: HTMLImageElement) {
   const healable = healableThumbnailFrom(elImg.src);
   if (!healable) {
-    return false;
+    return;
   }
 
   deadThumbnailPaths.add(healable.pathKey);
   elImg.src = healable.fallbackUrl;
-  return true;
 }
 
 export function healedThumbnailUrl(url: string) {
@@ -96,38 +91,24 @@ function isPlaceholderDecode(elImg: HTMLImageElement) {
   return elImg.naturalWidth === PLACEHOLDER_THUMBNAIL_WIDTH && elImg.naturalHeight === PLACEHOLDER_THUMBNAIL_HEIGHT;
 }
 
-function healFailedThumbnail(event: Event) {
-  const elImg = event.target;
-  if (!isImageElement(elImg)) {
-    return;
+function healUnservedThumbnail({ target, type }: Event) {
+  const isUnserved = isImageElement(target) && (type === "error" || isPlaceholderDecode(target));
+  if (isUnserved) {
+    repointDeadThumbnail(target);
   }
-
-  repointDeadThumbnail(elImg);
-}
-
-function healPlaceholderThumbnailPaint(event: Event) {
-  const elImg = event.target;
-  const isNotPlaceholder = !isImageElement(elImg) || !isPlaceholderDecode(elImg);
-  if (isNotPlaceholder) {
-    return;
-  }
-
-  repointDeadThumbnail(elImg);
 }
 
 function redirectKnownDeadThumbnail(elImg: HTMLImageElement) {
   const paintedUrl = elImg.getAttribute("src") ?? "";
   const healedUrl = healedThumbnailUrl(paintedUrl);
-  if (healedUrl === paintedUrl) {
-    return;
+  if (healedUrl !== paintedUrl) {
+    elImg.src = healedUrl;
   }
-
-  elImg.src = healedUrl;
 }
 
 export function startThumbnailHealer() {
-  document.addEventListener("error", healFailedThumbnail, true);
-  document.addEventListener("load", healPlaceholderThumbnailPaint, true);
+  document.addEventListener("error", healUnservedThumbnail, true);
+  document.addEventListener("load", healUnservedThumbnail, true);
 
   const observer = new MutationObserver(records => {
     for (const { target } of records) {

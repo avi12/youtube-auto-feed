@@ -26,9 +26,8 @@ export async function fetchVideoChannel(videoId: string) {
   }
 
   const oembed = oembedSchema.parse(response?.ok ? await response.json().catch(() => null) : null);
-  const handle = oembed ? channelHandleFromUrl(oembed.author_url) : null;
   return {
-    handle,
+    handle: channelHandleFromUrl(oembed?.author_url),
     isAvailable: true
   };
 }

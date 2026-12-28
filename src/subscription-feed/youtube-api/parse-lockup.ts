@@ -1,14 +1,13 @@
-import type { LockupViewModel } from "@/subscription-feed/types/innertube";
+import type { LockupThumbnailOverlay, LockupViewModel } from "@/subscription-feed/types/innertube";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
 import { videoIdFromLockup } from "@/subscription-feed/utils/video-id";
 
-import { statusFromLockup } from "./guards";
-import type { ParseVideoParams } from "./parse-video-params";
+import { statusFromLockup } from "./renderer-fields";
 
-function watchProgressFromLockup(lockup: Prettify<LockupViewModel>) {
-  for (const overlay of lockup.contentImage?.thumbnailViewModel?.overlays ?? []) {
-    const progress = overlay.thumbnailBottomOverlayViewModel?.progressBar?.thumbnailOverlayProgressBarViewModel;
+function watchProgressFromOverlays(overlays: Prettify<LockupThumbnailOverlay>[]) {
+  for (const { thumbnailBottomOverlayViewModel } of overlays) {
+    const progress = thumbnailBottomOverlayViewModel?.progressBar?.thumbnailOverlayProgressBarViewModel;
     if (typeof progress?.startPercent === "number") {
       return progress.startPercent;
     }
@@ -16,18 +15,14 @@ function watchProgressFromLockup(lockup: Prettify<LockupViewModel>) {
   return null;
 }
 
-type ParseLockupViewModelParams = Prettify<ParseVideoParams & { lockup: Prettify<LockupViewModel> }>;
-
-export function parseLockupViewModel({ lockup, sectionTitle, bandIndex }: ParseLockupViewModelParams) {
-  const { contentImage, metadata } = lockup;
+export function parseLockupViewModel(lockup: Prettify<LockupViewModel>) {
   const videoId = videoIdFromLockup(lockup);
   if (!videoId) {
     return null;
   }
 
-  const metaViewModel = metadata?.lockupMetadataViewModel;
-  // Keep the query string: an edited thumbnail reuses the /vi/{id}/ path and only rotates sqp/rs.
-  const thumbnailUrl = contentImage?.thumbnailViewModel?.image?.sources?.at(-1)?.url ?? "";
+  const { image, overlays = [] } = lockup.contentImage?.thumbnailViewModel ?? {};
+  const metaViewModel = lockup.metadata?.lockupMetadataViewModel;
   const metadataParts = (metaViewModel?.metadata?.contentMetadataViewModel?.metadataRows ?? [])
     .flatMap(row => row.metadataParts ?? [])
     .map(({ text, accessibilityLabel }) => ({
@@ -37,15 +32,14 @@ export function parseLockupViewModel({ lockup, sectionTitle, bandIndex }: ParseL
   return {
     videoId,
     title: metaViewModel?.title?.content ?? "",
-    thumbnailUrl,
+    // Keep the query string: an edited thumbnail reuses the /vi/{id}/ path and only rotates sqp/rs.
+    thumbnailUrl: image?.sources?.at(-1)?.url ?? "",
     status: statusFromLockup(lockup),
     viewCountText: "",
     publishedTimeText: "",
     metadataParts,
     isChannelLive: !!metaViewModel?.image?.decoratedAvatarViewModel?.liveData?.liveBadgeText,
-    watchProgressPercent: watchProgressFromLockup(lockup),
-    sectionTitle,
-    bandIndex,
+    watchProgressPercent: watchProgressFromOverlays(overlays),
     rawRenderer: lockup
   } satisfies VideoSnapshot;
 }

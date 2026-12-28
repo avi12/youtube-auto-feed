@@ -1,4 +1,5 @@
 import type { Prettify } from "@/subscription-feed/types/prettify";
+import { thumbnailPictureKey } from "@/subscription-feed/utils/thumbnail-change";
 import { textFromInnerTubeText } from "@/subscription-feed/youtube-api/renderer-fields";
 
 import type { MobileGridItem } from "./schemas";
@@ -28,7 +29,7 @@ function itemSignature(item: Prettify<MobileGridItem>) {
   return JSON.stringify([
     video.videoId,
     ...[headline, shortViewCountText, publishedTimeText, lengthText].map(textFromInnerTubeText),
-    thumbnail?.thumbnails[0]?.url.split("?")[0],
+    thumbnailPictureKey(thumbnail?.thumbnails[0]?.url ?? ""),
     thumbnailOverlays?.map(overlay => overlay.thumbnailOverlayTimeStatusRenderer?.style)
   ]);
 }

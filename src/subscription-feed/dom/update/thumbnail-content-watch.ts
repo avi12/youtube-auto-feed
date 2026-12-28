@@ -1,12 +1,11 @@
-import { toHex } from "@/shared/hex";
 import { isInViewport } from "@/subscription-feed/dom/animations";
-import { GRID_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
 import { contentFromTile, thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
+import { GRID_ITEM_SELECTOR } from "@/subscription-feed/dom/selectors";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 
+import { crossfadeThumbnail, fetchThumbnailBytes, hashBytes } from "./thumbnail";
 import { repointDeadThumbnail } from "./thumbnail-heal";
-import { findThumbnailImgInItem } from "./thumbnail-locate";
-import { crossfadeThumbnail } from "./thumbnail-swap";
+import { findThumbnailImg } from "./thumbnail-locate";
 
 // A creator's A/B-tested thumbnails share one feed URL; YouTube swaps which variant that URL serves
 // without changing the URL string, so the URL diff never fires and the painted <img> keeps the old
@@ -22,25 +21,6 @@ import { crossfadeThumbnail } from "./thumbnail-swap";
 // The <img> is then repointed back at its cached URL so it never lingers on the revoked blob.
 
 export const THUMBNAIL_WATCH_INTERVAL_MS = 60 * 1000;
-
-async function fetchThumbnailBytes({ url, isForcedReload = false }: { url: string; isForcedReload?: boolean }) {
-  const cache = isForcedReload ? "reload" : "default";
-  const response = await fetch(url, { cache }).catch(() => null);
-  if (!response?.ok) {
-    return null;
-  }
-
-  return response.arrayBuffer().catch(() => null);
-}
-
-async function hashBytes(buffer: ArrayBuffer) {
-  const digest = await crypto.subtle.digest("SHA-256", buffer).catch(() => null);
-  if (!digest) {
-    return null;
-  }
-
-  return toHex(digest);
-}
 
 type SwapToBytesParams = Prettify<{
   elImg: HTMLImageElement;
@@ -63,73 +43,6 @@ async function swapToBytes({ elImg, buffer, url }: SwapToBytesParams) {
   URL.revokeObjectURL(objectUrl);
 }
 
-// The bytes a thumbnail URL serves now, when they differ from the copy the browser cached (and painted).
-// The cached copy is read first: a forced reload replaces it, so reading both at once could compare the
-// fresh bytes with themselves. An uncached copy counts as changed - crossfading into an identical picture
-// is visually a no-op, while missing a real change leaves the picture stale.
-export async function fetchChangedThumbnailBytes(url: string) {
-  const paintedBuffer = await fetchThumbnailBytes({ url });
-  const freshBuffer = await fetchThumbnailBytes({
-    url,
-    isForcedReload: true
-  });
-  if (!freshBuffer) {
-    return null;
-  }
-
-  const [paintedHash, freshHash] = await Promise.all([
-    paintedBuffer ? hashBytes(paintedBuffer) : null,
-    hashBytes(freshBuffer)
-  ]);
-  return !!paintedHash && paintedHash === freshHash ? null : freshBuffer;
-}
-
-// A changed path is certainly a new picture; a re-signed query on the same path may still serve the
-// same one, so the bytes decide. An expired/unfetchable previous URL counts as changed - crossfading
-// into an identical picture is visually a no-op, while skipping a real swap leaves the tile stale.
-// Both fetches warm the browser cache, so the crossfade decodes instantly. Returns whether the fresh
-// picture was crossfaded in.
-type CrossfadeChangedThumbnailParams = Prettify<{
-  elImg: HTMLImageElement;
-  previousUrl: string;
-  freshUrl: string;
-  isSamePathRotation: boolean;
-}>;
-
-export async function crossfadeChangedThumbnail({
-  elImg,
-  previousUrl,
-  freshUrl,
-  isSamePathRotation
-}: CrossfadeChangedThumbnailParams) {
-  if (!isSamePathRotation) {
-    return crossfadeThumbnail({
-      elImg,
-      src: freshUrl
-    });
-  }
-
-  const [previousBuffer, freshBuffer] = await Promise.all([
-    fetchThumbnailBytes({ url: previousUrl }),
-    fetchThumbnailBytes({ url: freshUrl })
-  ]);
-  if (!freshBuffer) {
-    return false;
-  }
-
-  const previousHash = previousBuffer && (await hashBytes(previousBuffer));
-  const freshHash = await hashBytes(freshBuffer);
-  const isSamePicture = !!previousHash && !!freshHash && previousHash === freshHash;
-  if (isSamePicture) {
-    return false;
-  }
-
-  return crossfadeThumbnail({
-    elImg,
-    src: freshUrl
-  });
-}
-
 interface VisibleThumbnail {
   elImg: HTMLImageElement;
   url: string;
@@ -142,7 +55,7 @@ function collectVisibleThumbnails() {
       continue;
     }
 
-    const elImg = findThumbnailImgInItem(elItem);
+    const elImg = findThumbnailImg(elItem);
     const content = contentFromTile(elItem);
     const url = content ? thumbnailUrlFromContent(content) : "";
     if (elImg && url) {

@@ -1,151 +1,87 @@
 import type { SubscriptionChange } from "@/shared/messaging";
-import { applyGenericMetadataUpdates, detectAndApplyMetadataChanges } from "@/subscription-feed/diff";
+import { applyGenericMetadataUpdates, detectAndApplyMetadataChanges } from "@/subscription-feed/diff/metadata-diff";
 import { cleanOrphanedGridItems } from "@/subscription-feed/dom/cleanup/orphan-cleanup";
 import { dropUnsubscribedVideos } from "@/subscription-feed/dom/mirror/mirror";
-import {
-  reconcileVisibleThumbnails,
-  THUMBNAIL_WATCH_INTERVAL_MS
-} from "@/subscription-feed/dom/update/thumbnail-content-watch";
-import { isOnSubscriptionsPage } from "@/subscription-feed/utils/subscriptions-page";
+import { reconcileVisibleThumbnails } from "@/subscription-feed/dom/update/thumbnail-content-watch";
+import { isOnSubscriptionsPage, isOnVideoPage } from "@/subscription-feed/utils/subscriptions-page";
 import { fetchInitialVideos, fetchPageVideos } from "@/subscription-feed/youtube-api/fetch";
 import { recordSubscriptionChange } from "@/subscription-feed/youtube-api/subscribed-channels";
 
-import { type HandlerDeps, preloadSnapshotThumbnails } from "./polling-state";
+import { applyChanges, preloadSnapshotThumbnails } from "./polling-apply";
+import { applyExclusively, claimThumbnailWatch, isFeedReady, state } from "./polling-state";
 
-export function createFetchHandlers({ state, getContext }: HandlerDeps) {
-  async function fetchFreshVideos(isInitialLoad = false) {
-    const isPollEligible = isOnSubscriptionsPage() && state.isDomReady && state.isEnabled;
-    if (!isPollEligible) {
-      return false;
-    }
-
-    const result = await fetchInitialVideos();
-    if (!result) {
-      return false;
-    }
-
-    preloadSnapshotThumbnails(result.snapshots);
-
-    try {
-      const isLayoutChange = await getContext().applyChanges({
-        payload: result,
-        isInitialLoad
-      });
-      return isLayoutChange;
-    } catch {
-      return false;
-    }
+export async function fetchFreshVideos() {
+  const isPollEligible = isFeedReady() && state.isEnabled;
+  if (!isPollEligible) {
+    return;
   }
 
-  async function fetchAndApplyMetadataUpdates() {
-    const isMetadataPollEligible =
-      isOnSubscriptionsPage() && state.isDomReady && state.isEnabled && !state.isApplyingChanges && !document.hidden;
-    if (!isMetadataPollEligible) {
-      return;
-    }
+  const payload = await fetchInitialVideos();
+  if (payload) {
+    preloadSnapshotThumbnails(payload.snapshots);
+    await applyChanges(payload);
+  }
+}
 
-    const result = await fetchInitialVideos();
-    if (!result) {
-      return;
-    }
-
-    if (state.isApplyingChanges) {
-      return;
-    }
-
-    state.isApplyingChanges = true;
-    try {
-      state.lastSnapshot = detectAndApplyMetadataChanges({
-        previousSnapshot: state.lastSnapshot,
-        freshSnapshots: result.snapshots
-      }).snapshot;
-    } finally {
-      state.isApplyingChanges = false;
-    }
-
-    await watchServedThumbnailVariants();
+// The feed is asked through InnerTube; every other page has its own HTML re-fetched and its videos
+// deep-collected. A video page is never polled here, not even in the moment between the address
+// changing and YouTube announcing the navigation: refetching one gets the video soft-blocked.
+export async function pollMetadata() {
+  const isFeed = state.monitorMode === "feed";
+  const isOnMonitoredPage = isOnSubscriptionsPage() === isFeed && !isOnVideoPage();
+  const isMetadataPollEligible =
+    isOnMonitoredPage && state.isDomReady && state.isEnabled && !state.isApplyingChanges && !document.hidden;
+  if (!isMetadataPollEligible) {
+    return;
   }
 
-  // The page-agnostic pass for every non-subscription page. Re-fetches the current page's HTML, deep-
-  // collects its videos, and reconciles each tile (and the channel trailer) toward the fresh data.
-  async function fetchAndApplyGenericMetadata() {
-    const isGenericPollEligible =
-      !isOnSubscriptionsPage() && state.isDomReady && state.isEnabled && !state.isApplyingChanges && !document.hidden;
-    if (!isGenericPollEligible) {
-      return;
-    }
+  const freshSnapshots = isFeed ? (await fetchInitialVideos())?.snapshots : await fetchPageVideos();
+  if (!freshSnapshots || state.isApplyingChanges) {
+    return;
+  }
 
-    const freshSnapshots = await fetchPageVideos();
-    if (!freshSnapshots || state.isApplyingChanges) {
-      return;
-    }
-
-    state.isApplyingChanges = true;
-    try {
+  await applyExclusively(() => {
+    if (!isFeed) {
       applyGenericMetadataUpdates(freshSnapshots);
-    } finally {
-      state.isApplyingChanges = false;
+      return;
     }
 
-    await watchServedThumbnailVariants();
-  }
+    state.lastSnapshot = detectAndApplyMetadataChanges({
+      previousSnapshot: state.lastSnapshot,
+      freshSnapshots
+    }).snapshot;
+  });
 
   // A/B-tested thumbnails swap the served picture under a stable feed URL, so the URL-keyed metadata
   // diff never sees them. This periodic content check catches those variant swaps on visible tiles.
-  async function watchServedThumbnailVariants() {
-    const isWatchDue = Date.now() - state.lastThumbnailWatchTime >= THUMBNAIL_WATCH_INTERVAL_MS;
-    if (!isWatchDue) {
-      return;
-    }
-
-    state.lastThumbnailWatchTime = Date.now();
+  if (claimThumbnailWatch()) {
     await reconcileVisibleThumbnails({ contentHashes: state.thumbnailContentHashes }).catch(() => {});
   }
+}
 
-  async function dropUnsubscribedFromFeed() {
-    if (state.isApplyingChanges) {
-      return;
-    }
+// The left channel's videos go at once from what is already known; the fetch then brings the feed YouTube
+// now serves. While the feed is not on screen the change stays pending, so the user sees the videos leave.
+export async function applySubscriptionChange() {
+  const isApplicable = state.isSubscriptionChangePending && isFeedReady() && state.isEnabled && !document.hidden;
+  if (!isApplicable) {
+    return;
+  }
 
-    state.isApplyingChanges = true;
-    try {
+  state.isSubscriptionChangePending = false;
+  state.isSubscriptionFetchInProgress = true;
+  try {
+    await applyExclusively(async () => {
       await dropUnsubscribedVideos();
       cleanOrphanedGridItems();
-    } finally {
-      state.isApplyingChanges = false;
-    }
+    });
+    await fetchFreshVideos();
+  } finally {
+    state.isSubscriptionFetchInProgress = false;
   }
+}
 
-  // The left channel's videos go at once from what is already known; the fetch then brings the feed YouTube
-  // now serves. While the feed is not on screen the change stays pending, so the user sees the videos leave.
-  async function applySubscriptionChange() {
-    const isFeedReady = isOnSubscriptionsPage() && state.isDomReady && state.isEnabled;
-    const isApplicable = state.isSubscriptionChangePending && isFeedReady && !document.hidden;
-    if (!isApplicable) {
-      return;
-    }
-
-    state.isSubscriptionChangePending = false;
-    state.isSubscriptionFetchInProgress = true;
-    try {
-      await dropUnsubscribedFromFeed();
-      await fetchFreshVideos();
-    } finally {
-      state.isSubscriptionFetchInProgress = false;
-    }
-  }
-
-  function handleSubscriptionChange(change: SubscriptionChange) {
-    recordSubscriptionChange(change);
-    state.isSubscriptionChangePending = true;
-    applySubscriptionChange().catch(() => {});
-  }
-
-  return {
-    fetchFreshVideos,
-    fetchAndApplyMetadataUpdates,
-    fetchAndApplyGenericMetadata,
-    handleSubscriptionChange,
-    applySubscriptionChange
-  };
+export function handleSubscriptionChange(change: SubscriptionChange) {
+  recordSubscriptionChange(change);
+  state.isSubscriptionChangePending = true;
+  applySubscriptionChange().catch(() => {});
 }

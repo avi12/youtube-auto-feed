@@ -1,55 +1,78 @@
-import { GRID_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
+import { readFeedGrid } from "@/subscription-feed/dom/feed-grid";
+import { videoIdFromRichItem } from "@/subscription-feed/dom/rich-item";
+import { RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/selectors";
 import type { InnerTubeRichGridItem } from "@/subscription-feed/types/innertube";
-import type { PolymerElement } from "@/subscription-feed/types/polymer";
-import type { Prettify } from "@/subscription-feed/types/prettify";
-import { isRichGridData } from "@/subscription-feed/youtube-api/guards";
-
-import { pruneOrphanedDomItems } from "./orphan-cleanup-dom";
-import { collectGridModelIds, filterMisplacedAndDuplicates } from "./orphan-cleanup-grid";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 export function cleanOrphanedGridItems() {
-  const elGrid = document.querySelector<PolymerElement>(GRID_SELECTOR);
-  if (!elGrid || !isRichGridData(elGrid.data)) {
+  const grid = readFeedGrid();
+  const elGridContents = grid?.elGrid.querySelector<HTMLElement>("#contents");
+  if (!grid || !elGridContents) {
     return;
   }
 
-  const elGridContents = elGrid.querySelector<HTMLElement>("#contents");
-  if (!elGridContents) {
-    return;
-  }
+  const { elGrid, contents } = grid;
+  const modelVideoIds = new Set<string>();
+  const uniqueContents = contents.filter(item => {
+    const videoId = videoIdFromRichItem(item);
+    const isDuplicate = !!videoId && modelVideoIds.has(videoId);
+    if (videoId) {
+      modelVideoIds.add(videoId);
+    }
 
-  const { standaloneModelIds, standaloneModelDuplicates } = collectGridModelIds(elGrid);
-  if (standaloneModelDuplicates.size > 0) {
-    filterMisplacedAndDuplicates({
-      elGrid,
-      misplacedIds: new Set(),
-      standaloneModelDuplicates
-    });
+    return !isDuplicate;
+  });
+  if (uniqueContents.length < contents.length) {
+    elGrid.set("data.contents", uniqueContents);
   }
 
   pruneOrphanedDomItems({
     elGridContents,
-    standaloneModelIds
+    modelVideoIds
   });
   pruneOrphanedDomSections({
-    elGrid,
-    elGridContents
+    elGridContents,
+    contents
   });
 }
 
-type PruneOrphanedDomSectionsParams = Prettify<{
-  elGrid: PolymerElement;
+// Only a tile whose video is known can be judged. One that cannot be read is left alone: when YouTube
+// changes how a tile holds its data, every tile reads as unknown and removing those would empty the feed.
+function pruneOrphanedDomItems({
+  elGridContents,
+  modelVideoIds
+}: {
   elGridContents: HTMLElement;
-}>;
+  modelVideoIds: Set<string>;
+}) {
+  const seenDomIds = new Set<string>();
+  for (const elItem of elGridContents.querySelectorAll(`:scope > ${RICH_ITEM_SELECTOR}`)) {
+    const videoId = videoIdFromElement(elItem);
+    if (!videoId) {
+      continue;
+    }
 
-function pruneOrphanedDomSections({ elGrid, elGridContents }: PruneOrphanedDomSectionsParams) {
-  if (!isRichGridData(elGrid.data)) {
-    return;
+    const isOrphaned = !modelVideoIds.has(videoId) || seenDomIds.has(videoId);
+    if (isOrphaned) {
+      elItem.remove();
+      continue;
+    }
+
+    seenDomIds.add(videoId);
   }
+}
 
+function pruneOrphanedDomSections({
+  elGridContents,
+  contents
+}: {
+  elGridContents: HTMLElement;
+  contents: InnerTubeRichGridItem[];
+}) {
   const sectionTitleCounts = new Map<string, number>();
-  for (const item of elGrid.data.contents ?? []) {
-    const sectionTitle = sectionTitleFromGridItem(item);
+  for (const { richSectionRenderer } of contents) {
+    const { richShelfRenderer, shelfRenderer } = richSectionRenderer?.content ?? {};
+    const sectionTitle = richShelfRenderer?.title?.runs?.[0]?.text || shelfRenderer?.title?.runs?.[0]?.text;
     if (sectionTitle) {
       sectionTitleCounts.set(sectionTitle, (sectionTitleCounts.get(sectionTitle) ?? 0) + 1);
     }
@@ -65,11 +88,4 @@ function pruneOrphanedDomSections({ elGrid, elGridContents }: PruneOrphanedDomSe
 
     elSection.remove();
   }
-}
-
-function sectionTitleFromGridItem(item: Prettify<InnerTubeRichGridItem>) {
-  const sectionContent = item?.richSectionRenderer?.content;
-  const richShelfTitle = sectionContent?.richShelfRenderer?.title?.runs?.[0]?.text ?? "";
-  const legacyShelfTitle = sectionContent?.shelfRenderer?.title?.runs?.[0]?.text ?? "";
-  return richShelfTitle || legacyShelfTitle;
 }

@@ -1,7 +1,6 @@
 import { collectAllVideoSnapshots } from "./collect-all-videos";
-import { isInnerTubeBrowseResponse } from "./guards";
 import { fetchSubscriptionsBrowse } from "./innertube-browse";
-import { extractApiContents, extractApiSectionOrder, extractHiddenVideoIds, parseApiResponse } from "./parse-response";
+import { browseResultFrom } from "./parse-response";
 
 function parseInitialData(html: string) {
   const initialDataJson = /var ytInitialData = (.+?);<\/script>/s.exec(html)?.[1];
@@ -28,35 +27,15 @@ async function fetchInitialData(path: string) {
   return html ? parseInitialData(html) : null;
 }
 
-function toBrowseResult(browseData: unknown) {
-  if (!isInnerTubeBrowseResponse(browseData)) {
-    return null;
-  }
-
-  const snapshots = parseApiResponse(browseData);
-  if (snapshots.length === 0) {
-    return null;
-  }
-
-  return {
-    snapshots,
-    sectionOrder: extractApiSectionOrder(browseData),
-    apiContents: extractApiContents(browseData),
-    hiddenVideoIds: extractHiddenVideoIds(browseData)
-  };
-}
-
 // InnerTube is asked first: it is the only route that carries the signed-in identity, and on a brand
 // account re-fetching the feed page answers for the default account instead - a feed with no
 // subscriptions, which parses to nothing. The page scrape stays as a fallback for the case where the
 // signing material is unavailable.
 export async function fetchInitialVideos() {
-  const browseResult = toBrowseResult(await fetchSubscriptionsBrowse());
-  if (browseResult) {
-    return browseResult;
-  }
-
-  return toBrowseResult(await fetchInitialData("/feed/subscriptions"));
+  return (
+    browseResultFrom(await fetchSubscriptionsBrowse()) ??
+    browseResultFrom(await fetchInitialData("/feed/subscriptions"))
+  );
 }
 
 // Page-agnostic metadata source: re-fetch whatever page is open and deep-collect every video in it.

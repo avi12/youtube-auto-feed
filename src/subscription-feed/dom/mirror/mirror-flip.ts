@@ -1,36 +1,31 @@
-import { nextFrame } from "@/subscription-feed/dom/animations";
-import { flushPolymerRender, isPolymerElement } from "@/subscription-feed/utils/polymer";
+import { isInViewport, nextFrame } from "@/subscription-feed/dom/animations";
+import type { InnerTubeRichGridItem } from "@/subscription-feed/types/innertube";
+import type { PolymerElement } from "@/subscription-feed/types/polymer";
+import type { Prettify } from "@/subscription-feed/types/prettify";
 
-import { coverBlankImages, observeAndCoverBlankImages } from "./mirror-blank-cover";
-import {
-  REBIND_FRAME_POLL_MAX,
-  REBIND_MICROTASK_POLL_MAX,
-  type SetContentsParams,
-  SURVIVOR_SHIFT_MS
-} from "./mirror-constants";
-import { clearReflowImageCovers, preCoverReflowImages } from "./mirror-cover";
-import { coverNewlyInsertedTiles } from "./mirror-cover-new";
-import { recordReflowZoneRects } from "./mirror-elements";
-import { animateNewEntrances, areInsertedTilesPresent, hideNewInsertedTiles } from "./mirror-entrances";
-import { clearRemovalGhosts, dissolveRemovalGhosts } from "./mirror-ghosts";
+import { clearReflowImageCovers, coverNewlyInsertedTiles, preCoverReflowImages } from "./mirror-cover";
+import { clearRemovalGhosts, createRemovalGhosts, dissolveRemovalGhosts } from "./mirror-ghosts";
+import { enterTiles, glideToRest, pinSurvivors, recordPositions, waitGlideFrames, writeInFrame } from "./mirror-glide";
+import { awaitImagesReady, observeAndCoverBlankImages, repaintAndCoverBlankImages } from "./mirror-images";
 import { pinOpenMenuToItsVideo, releaseOpenMenu } from "./mirror-open-menu";
-import { pinSurvivorsToOldRects, releaseSurvivors } from "./mirror-survivors";
-import { awaitImagesReady, repaintInlineThumbnails } from "./mirror-thumbnails";
+import { awaitInsertedTiles, findRemovedViewportTiles, gridTilesShowing, reflowZoneTiles } from "./mirror-tiles";
 
-const MILLISECONDS_PER_FRAME = 16;
-const GLIDE_FRAME_BUFFER = 2;
+const GLIDE_FRAME_BUFFER = 3;
 
-export async function setContentsWithFlip({
-  elGrid,
-  newContents,
-  newlyInsertedIds,
-  newThumbnailUrls,
-  removalGhosts
-}: SetContentsParams) {
-  if (!isPolymerElement(elGrid)) {
-    return;
+type SetContentsParams = Prettify<{
+  elGrid: PolymerElement;
+  newContents: Prettify<InnerTubeRichGridItem>[];
+  newlyInsertedIds: Set<string>;
+}>;
+
+export async function setContentsWithFlip({ elGrid, newContents, newlyInsertedIds }: SetContentsParams) {
+  function hideInsertedTiles() {
+    for (const elItem of gridTilesShowing(newlyInsertedIds).filter(isInViewport)) {
+      elItem.style.opacity = "0";
+    }
   }
 
+  const removalGhosts = createRemovalGhosts(findRemovedViewportTiles(newContents));
   const imageCoverObserver = observeAndCoverBlankImages(elGrid);
 
   await nextFrame();
@@ -40,56 +35,42 @@ export async function setContentsWithFlip({
       newlyInsertedIds
     })
   );
-  const oldRects = recordReflowZoneRects();
+  const beforePositions = recordPositions({ elItems: reflowZoneTiles() });
 
-  await new Promise<void>(resolve =>
-    requestAnimationFrame(() => {
-      elGrid.set("data.contents", newContents);
-      flushPolymerRender();
-      hideNewInsertedTiles(newlyInsertedIds);
-      repaintInlineThumbnails();
-      coverBlankImages();
-      resolve();
-    })
-  );
-
-  function newTilesPending() {
-    return newlyInsertedIds.size > 0 && !areInsertedTilesPresent(newlyInsertedIds);
-  }
-  for (let i = 0; newTilesPending() && i < REBIND_MICROTASK_POLL_MAX; i++) {
-    await Promise.resolve();
-  }
-  for (let i = 0; newTilesPending() && i < REBIND_FRAME_POLL_MAX; i++) {
-    await nextFrame();
-    hideNewInsertedTiles(newlyInsertedIds);
-  }
+  await writeInFrame({
+    elTarget: elGrid,
+    contents: newContents,
+    onWritten() {
+      hideInsertedTiles();
+      repaintAndCoverBlankImages();
+    }
+  });
+  await awaitInsertedTiles({
+    newlyInsertedIds,
+    onFrame: hideInsertedTiles
+  });
 
   // Pin only after Polymer has stamped the new tiles: on Firefox the grid reflows asynchronously, so
   // pinning inside the write frame measured a not-yet-shifted layout (delta 0 = no glide). The extra
   // frame lets the pinned offset paint before the release transition starts.
-  pinSurvivorsToOldRects({
-    oldRects,
-    newlyInsertedIds
+  const elGliders = pinSurvivors({
+    elItems: reflowZoneTiles(),
+    beforePositions
   });
   pinOpenMenuToItsVideo();
-  hideNewInsertedTiles(newlyInsertedIds);
+  hideInsertedTiles();
   await nextFrame();
 
-  releaseSurvivors();
+  for (const elItem of elGliders) {
+    glideToRest(elItem);
+  }
   releaseOpenMenu().catch(() => {});
   dissolveRemovalGhosts(removalGhosts);
-  repaintInlineThumbnails();
-  coverBlankImages();
-  coverNewlyInsertedTiles({
-    newlyInsertedIds,
-    newThumbnailUrls
-  });
-  animateNewEntrances(newlyInsertedIds);
+  repaintAndCoverBlankImages();
+  coverNewlyInsertedTiles(newlyInsertedIds);
+  enterTiles(gridTilesShowing(newlyInsertedIds));
 
-  const animFrames = Math.ceil(SURVIVOR_SHIFT_MS / MILLISECONDS_PER_FRAME) + GLIDE_FRAME_BUFFER;
-  for (let iFrame = 0; iFrame < animFrames; iFrame++) {
-    await nextFrame();
-  }
+  await waitGlideFrames(GLIDE_FRAME_BUFFER);
   imageCoverObserver?.disconnect();
   clearReflowImageCovers();
   clearRemovalGhosts();

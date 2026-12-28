@@ -1,12 +1,15 @@
 import { z } from "@/shared/zod";
 
 // Zod mirrors of the InnerTube renderer shapes. Fields are optional and looseObject passes unmodelled
-// siblings through; the discriminating fields stay required only in the guard schemas in guards.ts.
+// siblings through; the discriminating fields are made required only in guards.ts.
 
-const textRunSchema = z.looseObject({ text: z.string() });
+/** An object that may be absent, whose unmodelled fields pass through. InnerTube nests these several levels deep. */
+export function optionalObject<Shape extends z.core.$ZodLooseShape>(shape: Shape) {
+  return z.looseObject(shape).optional();
+}
 
 export const titleSchema = z.looseObject({
-  runs: z.array(textRunSchema).optional(),
+  runs: z.array(z.looseObject({ text: z.string() })).optional(),
   simpleText: z.string().optional()
 });
 
@@ -27,76 +30,23 @@ export const channelVideoPlayerRendererSchema = z.looseObject({
 
 export const reelWatchEndpointSchema = z.looseObject({ videoId: z.string() });
 
-export const shortsOnTapSchema = z.looseObject({
-  innertubeCommand: z
-    .looseObject({
-      reelWatchEndpoint: reelWatchEndpointSchema.optional()
-    })
-    .optional()
+export const lockupSchema = z.looseObject({
+  contentId: z.string().optional(),
+  videoId: z.string().optional()
+});
+
+export const shortsLockupSchema = z.looseObject({
+  onTap: optionalObject({
+    innertubeCommand: optionalObject({ reelWatchEndpoint: reelWatchEndpointSchema.optional() })
+  })
 });
 
 export const richItemContentSchema = z.looseObject({
   videoRenderer: videoRendererSchema.optional(),
   gridVideoRenderer: videoRendererSchema.optional(),
-  richGridMediaRenderer: z
-    .looseObject({
-      content: z.looseObject({ videoRenderer: videoRendererSchema.optional() }).optional()
-    })
-    .optional(),
-  lockupViewModel: z
-    .looseObject({
-      contentId: z.string().optional(),
-      videoId: z.string().optional()
-    })
-    .optional(),
-  shortsLockupViewModel: z.looseObject({ onTap: shortsOnTapSchema.optional() }).optional()
+  richGridMediaRenderer: optionalObject({
+    content: optionalObject({ videoRenderer: videoRendererSchema.optional() })
+  }),
+  lockupViewModel: lockupSchema.optional(),
+  shortsLockupViewModel: shortsLockupSchema.optional()
 });
-
-const richItemRendererSchema = z.looseObject({
-  content: richItemContentSchema.optional(),
-  yssSemiSubscribed: z.boolean().optional()
-});
-
-export const richShelfContentsSchema = z.array(z.looseObject({ richItemRenderer: richItemRendererSchema.optional() }));
-
-const shelfItemsSchema = z.array(richItemContentSchema);
-
-export const shelfContentSchema = z.looseObject({
-  horizontalListRenderer: z.looseObject({ items: shelfItemsSchema.optional() }).optional(),
-  gridRenderer: z.looseObject({ items: shelfItemsSchema.optional() }).optional()
-});
-
-const richShelfRendererInnerSchema = z.looseObject({
-  title: titleSchema.optional(),
-  contents: richShelfContentsSchema.optional()
-});
-
-export const shelfRendererInnerSchema = z.looseObject({
-  title: titleSchema.optional(),
-  content: shelfContentSchema.optional()
-});
-
-const richGridItemSchema = z.looseObject({
-  richItemRenderer: richItemRendererSchema.optional(),
-  richSectionRenderer: z
-    .looseObject({
-      content: z
-        .looseObject({
-          richShelfRenderer: richShelfRendererInnerSchema.optional(),
-          shelfRenderer: shelfRendererInnerSchema.optional()
-        })
-        .optional()
-    })
-    .optional(),
-  continuationItemRenderer: z
-    .looseObject({
-      continuationEndpoint: z
-        .looseObject({
-          continuationCommand: z.looseObject({ token: z.string().optional() }).optional()
-        })
-        .optional()
-    })
-    .optional()
-});
-
-export const richGridContentsSchema = z.array(richGridItemSchema);

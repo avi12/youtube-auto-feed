@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
 
   interface Props {
-    label?: string;
+    label: string;
     children: Snippet;
   }
 
@@ -10,9 +10,7 @@
 </script>
 
 <section class="section">
-  {#if label}
-    <h2 class="section__label">{label}</h2>
-  {/if}
+  <h2 class="section__label">{label}</h2>
   <div class="section__card">
     {@render children()}
   </div>

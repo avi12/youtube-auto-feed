@@ -1,9 +1,11 @@
-import { triggerAnimation } from "@/subscription-feed/dom/animations";
+import { isAnimationsEnabled } from "@/subscription-feed/settings-state";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 
 // Per-element pulse instead of a document-level view transition: a page-wide transition leaves every
 // tile un-hittable for its duration (pointer hit-testing falls through to <html>), and these edits fire
 // constantly as tiles scroll in, so serialized transitions would chain into seconds of dead grid.
+
+const UPDATED_CLASS = "ytaf-updated";
 
 type ApplyWithDissolveParams = Prettify<{
   elements: HTMLElement[];
@@ -12,26 +14,18 @@ type ApplyWithDissolveParams = Prettify<{
 
 export function applyWithDissolve({ elements, apply }: ApplyWithDissolveParams) {
   apply();
-  for (const elTarget of elements) {
-    triggerAnimation({
-      elTarget,
-      animationClass: "ytaf-updated"
-    });
-  }
-}
 
-type SetNodeTextIfChangedParams = Prettify<{
-  elNode: Element | null;
-  newText: string;
-}>;
-
-export function setNodeTextIfChanged({ elNode, newText }: SetNodeTextIfChangedParams) {
-  const isUpdateNeeded = elNode !== null && elNode.textContent !== newText;
-  if (!isUpdateNeeded) {
+  if (!isAnimationsEnabled()) {
     return;
   }
 
-  elNode.textContent = newText;
+  for (const elTarget of elements) {
+    elTarget.classList.remove("ytaf-new", UPDATED_CLASS);
+    requestAnimationFrame(() => {
+      elTarget.classList.add(UPDATED_CLASS);
+      elTarget.addEventListener("animationend", () => elTarget.classList.remove(UPDATED_CLASS), { once: true });
+    });
+  }
 }
 
 type SetAttributeIfChangedParams = Prettify<{

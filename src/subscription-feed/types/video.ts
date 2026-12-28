@@ -27,9 +27,11 @@ export interface VideoSnapshot {
   metadataParts: MetadataPart[];
   isChannelLive: boolean;
   watchProgressPercent: number | null;
-  // "" = Latest band (inline grid); otherwise a named shelf ("Shorts", "Most relevant", etc.).
-  sectionTitle: string;
-  // Positional band index (0 = Latest). Used to detect cross-band moves.
-  bandIndex: number;
   rawRenderer: InnerTubeVideoRenderer | LockupViewModel | ShortsLockupViewModel;
+}
+
+// What a tile shows now, beside what YouTube serves for it.
+export interface SnapshotPair {
+  previous: VideoSnapshot;
+  fresh: VideoSnapshot;
 }

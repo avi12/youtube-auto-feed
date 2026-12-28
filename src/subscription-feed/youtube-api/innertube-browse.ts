@@ -4,9 +4,9 @@
 // feed - which has no subscriptions - and the scrape yields nothing at all. Asking InnerTube
 // directly is what the page itself does.
 
-import { InnerTubeEndpoint, postInnerTube } from "./innertube-request";
+import { SUBSCRIPTIONS_BROWSE_ID } from "@/shared/innertube-requests";
 
-export const SUBSCRIPTIONS_BROWSE_ID = "FEsubscriptions";
+import { InnerTubeEndpoint, postInnerTube } from "./innertube-request";
 
 export async function fetchSubscriptionsBrowse() {
   return postInnerTube({

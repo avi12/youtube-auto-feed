@@ -1,13 +1,15 @@
 import { isInViewport } from "@/subscription-feed/dom/animations";
-import { RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
-import { isThumbnailChanged } from "@/subscription-feed/dom/rich-item";
+import { RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/selectors";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
+import { isThumbnailPictureChanged } from "@/subscription-feed/utils/thumbnail-change";
 import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 import { applyWithDissolve } from "./dissolve";
-import { changingShortsTextElements, readShortsRenderedText, updateShortsTextFields } from "./text-fields";
-import { crossfadeThumbnail, findThumbnailImgInItem, healedThumbnailUrl, isTileHovered } from "./thumbnail";
+import { applyItemTexts, changingItemTextElements, isShortsTile } from "./text-fields";
+import { crossfadeThumbnail, isTileHovered } from "./thumbnail";
+import { healedThumbnailUrl } from "./thumbnail-heal";
+import { findThumbnailImg } from "./thumbnail-locate";
 
 // A shorts shelf tile renders through a component that never re-reads the grid model, so writing the
 // model leaves the visible title, view count and picture on their old values. The metadata diff cannot
@@ -18,74 +20,46 @@ import { crossfadeThumbnail, findThumbnailImgInItem, healedThumbnailUrl, isTileH
 // compared with the fresh values every poll and patched in place, so a short heals itself no matter how
 // its model and snapshot drifted apart. Hovered tiles are skipped so an open preview is left alone.
 
-function shortsTileElements() {
-  const tiles: HTMLElement[] = [];
-  for (const elItem of document.querySelectorAll<HTMLElement>(RICH_ITEM_SELECTOR)) {
-    const isShortsTile = elItem.querySelector("ytm-shorts-lockup-view-model-v2, ytm-shorts-lockup-view-model") !== null;
-    if (isShortsTile) {
-      tiles.push(elItem);
-    }
-  }
-  return tiles;
-}
-
 type ReconcileShortsTileParams = Prettify<{
   elItem: HTMLElement;
   fresh: Prettify<VideoSnapshot>;
 }>;
 
 async function reconcileShortsTile({ elItem, fresh }: ReconcileShortsTileParams) {
-  const rendered = readShortsRenderedText(elItem);
-  const textElements = changingShortsTextElements({
+  const textElements = changingItemTextElements({
     elItem,
     fresh
   });
 
-  const elImg = findThumbnailImgInItem(elItem);
-  const paintedUrl = elImg?.getAttribute("src") ?? "";
-  const freshThumbnailUrl = healedThumbnailUrl(fresh.thumbnailUrl);
+  const elImg = findThumbnailImg(elItem);
+  const freshUrl = healedThumbnailUrl(fresh.thumbnailUrl);
   const isPictureStale =
     !!elImg &&
-    isThumbnailChanged({
-      previousUrl: paintedUrl,
-      freshUrl: freshThumbnailUrl,
-      freshStatus: fresh.status
+    isThumbnailPictureChanged({
+      previous: {
+        thumbnailUrl: elImg.getAttribute("src") ?? ""
+      },
+      fresh: {
+        thumbnailUrl: freshUrl,
+        status: fresh.status
+      }
     });
-
-  const isTextStale =
-    textElements.length > 0 ||
-    (fresh.title !== "" && rendered.title !== fresh.title) ||
-    rendered.viewCountText !== fresh.viewCountText;
-  if (!isTextStale && !isPictureStale) {
-    return;
-  }
-
-  if (isPictureStale && elImg) {
+  if (isPictureStale) {
     await crossfadeThumbnail({
       elImg,
-      src: freshThumbnailUrl
+      src: freshUrl
     });
   }
 
-  if (!isTextStale) {
-    return;
-  }
-
-  // Off-screen tiles still get the corrected text, just without the dissolve - animating something
-  // nobody is looking at buys nothing, and leaving it stale would show the old numbers the moment it
-  // scrolls into view.
-  if (!isInViewport(elItem)) {
-    updateShortsTextFields({
-      elItem,
-      fresh
-    });
+  if (textElements.length === 0) {
     return;
   }
 
   applyWithDissolve({
-    elements: [...textElements],
+    // Off-screen tiles still get the corrected text, just without animating something nobody looks at.
+    elements: isInViewport(elItem) ? textElements : [],
     apply() {
-      updateShortsTextFields({
+      applyItemTexts({
         elItem,
         fresh
       });
@@ -94,19 +68,10 @@ async function reconcileShortsTile({ elItem, fresh }: ReconcileShortsTileParams)
 }
 
 export function reconcileShortsMetadata(freshSnapshots: Prettify<VideoSnapshot>[]) {
-  const tiles = shortsTileElements();
-  if (tiles.length === 0) {
-    return;
-  }
-
   const freshByVideoId = new Map(freshSnapshots.map(fresh => [fresh.videoId, fresh]));
-  for (const elItem of tiles) {
-    if (isTileHovered(elItem)) {
-      continue;
-    }
-
-    const videoId = videoIdFromElement(elItem);
-    const fresh = videoId === null ? undefined : freshByVideoId.get(videoId);
+  for (const elItem of document.querySelectorAll<HTMLElement>(RICH_ITEM_SELECTOR)) {
+    const isReconcilable = isShortsTile(elItem) && !isTileHovered(elItem);
+    const fresh = isReconcilable ? freshByVideoId.get(videoIdFromElement(elItem) ?? "") : undefined;
     if (!fresh) {
       continue;
     }

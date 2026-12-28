@@ -46,19 +46,18 @@ flowchart TD
    the feed on a timer - the full feed every 5 seconds and a lighter metadata-only pass every
    10 seconds, after an initial ~10s settle - and pauses entirely while the tab is hidden. The
    interceptor's captured `/browse` response seeds the first baseline; each subsequent poll
-   re-fetches the `/feed/subscriptions` page HTML and reads `ytInitialData` out of it (the
-   global `ytInitialData` goes stale across YouTube's SPA navigation, so re-fetching is the
-   only way to get fresh data), parses it, and hands it to the diff. Subscribe/unsubscribe
-   events trigger an immediate refetch.
+   asks InnerTube for the feed the way YouTube does (re-reading the page's HTML only when that
+   fails), parses it, and hands it to the diff. An unsubscribe names its channel, so that
+   channel's videos leave as soon as the feed is on screen, ahead of the refetch it triggers.
 
 3. **Parse.** The raw InnerTube payload is messy and its shapes vary (videos, lockups,
    shorts, legacy shelves). `youtube-api/` validates it through Zod schemas and flattens it
    into a clean `VideoSnapshot[]` plus the raw grid contents. Nothing downstream touches raw
    InnerTube shapes directly.
 
-4. **Diff.** `diff/` compares the previous snapshot with the fresh one and sorts the
-   differences into buckets: added, removed, repositioned, moved-to-front (live leads),
-   moved between sections, and metadata-only edits (title, view count, thumbnail, status).
+4. **Diff.** `diff/` compares the previous snapshot with the fresh one and picks the videos
+   whose metadata changed (title, view count, thumbnail, status). Added, removed and moved
+   videos need no diff of their own: the mirror below works from the raw grid contents.
 
 5. **Apply.** This is where the feed actually changes, all inside `dom/`:
    - **Metadata-only** edits patch the existing tile in place (`dom/update/`) - no reflow.
@@ -73,10 +72,9 @@ flowchart TD
    - **Shelf pruning.** Rich shelves (`Most relevant`, `Shorts`) keep their own copies of
      videos, and YouTube inconsistently omits still-valid ones from a poll, so absence alone
      is not trusted there. A shelf video is removed only when it is genuinely gone or no longer
-     wanted: subscription is read from the video's own watch-page HTML (the only context that
-     reports the viewer's real subscribed state - the JSON endpoints under-report it), and
-     deletion is confirmed by a 404 from a lightweight oEmbed call. Both verdicts are cached
-     and capped per poll. Insertion stays Latest-band only; this step never adds to a shelf.
+     wanted: subscription is read from the channels YouTube's sidebar data links to, and deletion
+     is confirmed by a 404 from a lightweight oEmbed call. When that channel list misses a
+     channel the Latest band shows, it was not read whole and nothing is removed. Insertion stays Latest-band only; this step never adds to a shelf.
 
 ## Video pages (opt-in)
 
@@ -126,23 +124,22 @@ src/
     polling/                       the timer loop: fetch, schedule, apply, lifecycle, state
     youtube-api/                   parse raw InnerTube -> VideoSnapshot (Zod-validated);
                                    watch-page + oEmbed probes for shelf-prune subscription/availability
-    diff/                          previous vs fresh -> change buckets
+    diff/                          previous vs fresh -> the videos whose metadata changed
     dom/                           everything that touches the page
       query/                       read the current grid into a snapshot
       mirror/                      live-mirror the API into the grid + FLIP/ghost animations;
                                    prune unsubscribed/deleted shelf videos
-      band/                        section + row ("band") layout maths
       update/                      patch a single tile's metadata in place; watch A/B thumbnail swaps
       video-page/                  the opt-in video page updater: header, related list, end screen
       cleanup/                     remove orphaned / stale grid items
       lazy/                        defer off-viewport changes (animate only what's visible)
-      animations.ts, rich-item.ts shared DOM helpers
+      selectors.ts, feed-grid.ts, rich-item.ts, animations.ts   shared DOM helpers
     types/                         InnerTube + Polymer type models
     utils/                         small shared helpers
 ```
 
 A useful way in: pick a stage from "the journey" above, open the matching folder, and the
-file names describe themselves (e.g. `mirror/mirror-survivors`, `mirror/mirror-ghosts`).
+file names describe themselves (e.g. `mirror/mirror-glide`, `mirror/mirror-ghosts`).
 
 ## Rules the code must respect
 

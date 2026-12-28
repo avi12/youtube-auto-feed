@@ -1,11 +1,5 @@
 import { storage } from "#imports";
-import {
-  defaultSettings,
-  type FeedSettings,
-  SETTING_NAMES,
-  SETTING_STORAGE_KEYS,
-  settingChange
-} from "@/shared/settings";
+import { defaultSettings, type FeedSettings, SETTING_NAMES, SETTING_STORAGE_KEYS } from "@/shared/settings";
 import { settingsMessenger } from "@/shared/settings-messaging";
 import { loadStoredSettings } from "@/shared/settings-storage";
 
@@ -18,34 +12,20 @@ export default defineContentScript({
     const defaults = defaultSettings();
     let currentSettings: FeedSettings | null = null;
 
-    function broadcastSettings() {
-      if (currentSettings) {
-        settingsMessenger.sendMessage("settingsChanged", currentSettings).catch(() => {});
-      }
-    }
-
-    function applySettingChange(change: Partial<FeedSettings>) {
-      currentSettings = {
-        ...defaults,
-        ...currentSettings,
-        ...change
-      };
-      broadcastSettings();
-    }
-
     settingsMessenger.onMessage("getSettings", () => currentSettings);
 
-    currentSettings = await loadStoredSettings();
+    const settings = await loadStoredSettings();
+    currentSettings = settings;
+
+    function broadcastSettings() {
+      settingsMessenger.sendMessage("settingsChanged", settings).catch(() => {});
+    }
 
     for (const name of SETTING_NAMES) {
-      storage.watch<boolean>(SETTING_STORAGE_KEYS[name], value =>
-        applySettingChange(
-          settingChange({
-            name,
-            isEnabled: value ?? defaults[name]
-          })
-        )
-      );
+      storage.watch<boolean>(SETTING_STORAGE_KEYS[name], value => {
+        settings[name] = value ?? defaults[name];
+        broadcastSettings();
+      });
     }
     broadcastSettings();
   }

@@ -1,25 +1,34 @@
 import { z } from "@/shared/zod";
-import { triggerAnimation } from "@/subscription-feed/dom/animations";
+import { applyWithDissolve, setAttributeIfChanged } from "@/subscription-feed/dom/update/dissolve";
 import type { InnerTubeText } from "@/subscription-feed/types/innertube";
 import type { Prettify } from "@/subscription-feed/types/prettify";
+import { elementData } from "@/subscription-feed/utils/element-data";
 import { isCommandResolver, isPolymerElement } from "@/subscription-feed/utils/polymer";
-import { isInnerTubeWatchNextResponse, textFromInnerTubeText } from "@/subscription-feed/youtube-api/guards";
+import { isInnerTubeWatchNextResponse } from "@/subscription-feed/youtube-api/guards";
 import { currentVideoFromWatchNext } from "@/subscription-feed/youtube-api/parse-watch-next";
-import { titleSchema } from "@/subscription-feed/youtube-api/schemas";
+import { textFromInnerTubeText } from "@/subscription-feed/youtube-api/renderer-fields";
+import { reelWatchEndpointSchema, titleSchema } from "@/subscription-feed/youtube-api/schemas-renderers";
 
 // The watch page's own header: title, channel row, view count, likes and date. Each is changed the way
 // YouTube changes it itself, so the page renders the new value with its own components - the view
 // count rolls its digits, the tab title follows the heading - instead of having text written over it.
+// A Short only has its overlay title to keep current.
 
 const APP_SELECTOR = "ytd-app";
 const WATCH_FLEXY_SELECTOR = "ytd-watch-flexy";
 const WATCH_TITLE_SELECTOR = "ytd-watch-metadata #title h1";
 const OWNER_SELECTOR = "ytd-watch-metadata ytd-video-owner-renderer";
 const OWNER_SUBSCRIBER_COUNT_SELECTOR = "#owner-sub-count";
+const REEL_SELECTOR = "ytd-reel-video-renderer";
+const SHORTS_TITLE_HEADING_SELECTOR = "yt-shorts-video-title-view-model h1";
+const SHORTS_TITLE_TEXT_SELECTOR = "yt-shorts-video-title-view-model .ytAttributedStringHost";
 const PAGE_TITLE_UPDATE_EVENT = "yt-update-title";
 const UPDATED_METADATA_API_URL = "/youtubei/v1/updated_metadata";
 
 const ownerDataSchema = z.looseObject({ subscriberCountText: titleSchema.optional() });
+const reelDataSchema = z.looseObject({
+  command: z.looseObject({ reelWatchEndpoint: reelWatchEndpointSchema })
+});
 
 function findWatchFlexy() {
   const elFlexy = document.querySelector(WATCH_FLEXY_SELECTOR);
@@ -64,7 +73,7 @@ export function refreshNativeVideoMetadata(videoId: string) {
 }
 
 // The tab title follows the event YouTube fires when a stream's title changes mid-broadcast.
-export function updatePageTitle(title: string) {
+function updatePageTitle(title: string) {
   document.querySelector(APP_SELECTOR)?.dispatchEvent(new CustomEvent(PAGE_TITLE_UPDATE_EVENT, { detail: title }));
 }
 
@@ -77,16 +86,54 @@ export function applyWatchTitle(title: Prettify<InnerTubeText>) {
     return;
   }
 
-  elFlexy.resolveCommand({
-    updateTitleAction: {
-      title
+  applyWithDissolve({
+    elements: [elTitle],
+    apply() {
+      elFlexy.resolveCommand({
+        updateTitleAction: {
+          title
+        }
+      });
+      updatePageTitle(freshTitle);
     }
   });
-  updatePageTitle(freshTitle);
-  triggerAnimation({
-    elTarget: elTitle,
-    animationClass: "ytaf-updated"
+}
+
+// The shorts player keeps reels around for the Shorts before and after the one it is playing.
+function findReel(videoId: string) {
+  return [...document.querySelectorAll(REEL_SELECTOR)].find(elReel => {
+    const reelData = reelDataSchema.safeParse(elementData(elReel));
+    return reelData.success && reelData.data.command.reelWatchEndpoint.videoId === videoId;
   });
+}
+
+type ApplyShortsTitleParams = Prettify<{
+  videoId: string;
+  title: string;
+}>;
+
+// A Short's overlay title is a view model that does not re-render from new data, so its text node and
+// accessible label are patched in place.
+export function applyShortsTitle({ videoId, title }: ApplyShortsTitleParams) {
+  const elReel = findReel(videoId);
+  const elText = elReel?.querySelector<HTMLElement>(SHORTS_TITLE_TEXT_SELECTOR);
+  const isTitleChanged = !!elText && title !== "" && elText.textContent !== title;
+  if (!isTitleChanged) {
+    return;
+  }
+
+  applyWithDissolve({
+    elements: [elText],
+    apply() {
+      elText.textContent = title;
+      setAttributeIfChanged({
+        elNode: elReel?.querySelector(SHORTS_TITLE_HEADING_SELECTOR) ?? null,
+        name: "aria-label",
+        value: title
+      });
+    }
+  });
+  updatePageTitle(title);
 }
 
 export function applySubscriberCount(subscriberCountText: Prettify<InnerTubeText>) {
@@ -103,12 +150,10 @@ export function applySubscriberCount(subscriberCountText: Prettify<InnerTubeText
     return;
   }
 
-  elOwner.set("data.subscriberCountText", subscriberCountText);
-  const elCount = elOwner.querySelector<HTMLElement>(OWNER_SUBSCRIBER_COUNT_SELECTOR);
-  if (elCount) {
-    triggerAnimation({
-      elTarget: elCount,
-      animationClass: "ytaf-updated"
-    });
-  }
+  applyWithDissolve({
+    elements: [...elOwner.querySelectorAll<HTMLElement>(OWNER_SUBSCRIBER_COUNT_SELECTOR)],
+    apply() {
+      elOwner.set("data.subscriberCountText", subscriberCountText);
+    }
+  });
 }

@@ -15,15 +15,17 @@ import { VideoStatus } from "@/subscription-feed/types/video";
 const STREAMED_AGO_TEXT_PREFIX = "streamed";
 const UPCOMING_BADGE_TEXT = "Upcoming";
 
-// The full text of a formatted string: a plain simpleText, or the concatenated runs of a rich one.
-export function textFromInnerTubeText(text: Prettify<InnerTubeText> | undefined) {
-  return text?.simpleText ?? text?.runs?.map(run => run.text).join("") ?? "";
+function joinedText(text: Prettify<InnerTubeText> | undefined) {
+  return text?.simpleText ?? text?.runs?.map(run => run.text).join("");
 }
 
-export function viewCountFromRenderer(renderer: Prettify<InnerTubeVideoRenderer>) {
-  const { viewCountText, shortViewCountText } = renderer;
-  const { simpleText, runs } = viewCountText ?? {};
-  return simpleText ?? runs?.map(({ text }) => text).join("") ?? shortViewCountText?.simpleText ?? "";
+// The full text of a formatted string: a plain simpleText, or the concatenated runs of a rich one.
+export function textFromInnerTubeText(text: Prettify<InnerTubeText> | undefined) {
+  return joinedText(text) ?? "";
+}
+
+export function viewCountFromRenderer({ viewCountText, shortViewCountText }: Prettify<InnerTubeVideoRenderer>) {
+  return joinedText(viewCountText) ?? shortViewCountText?.simpleText ?? "";
 }
 
 export function statusFromRenderer(renderer: Prettify<InnerTubeVideoRenderer>) {
@@ -82,12 +84,9 @@ export function statusFromLockup(lockup: Prettify<LockupViewModel>) {
         return VideoStatus.Live;
       }
 
-      if (badgeStyle === LockupBadgeStyle.Upcoming) {
-        return VideoStatus.Upcoming;
-      }
-
-      const isUpcomingTextWithoutBadgeStyle = text === UPCOMING_BADGE_TEXT;
-      if (isUpcomingTextWithoutBadgeStyle) {
+      // Some upcoming badges carry the text without the style
+      const isUpcoming = badgeStyle === LockupBadgeStyle.Upcoming || text === UPCOMING_BADGE_TEXT;
+      if (isUpcoming) {
         return VideoStatus.Upcoming;
       }
     }

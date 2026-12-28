@@ -1,42 +1,31 @@
-import { z } from "@/shared/zod";
-import { isVideoRenderer } from "@/subscription-feed/youtube-api/guards";
-import { richItemContentSchema } from "@/subscription-feed/youtube-api/schemas";
+import type { InnerTubeRichItemContent } from "@/subscription-feed/types/innertube";
+import { isRichItemData, isVideoRenderer } from "@/subscription-feed/youtube-api/guards";
 
 import { elementData } from "./element-data";
-
-const nonEmptyStringOrNullSchema = z.string().min(1).nullable().catch(null);
 
 interface LockupIdentity {
   contentId?: string;
   videoId?: string;
 }
 
-const dataSchema = z.looseObject({
-  content: richItemContentSchema.optional().catch(undefined)
-});
+// The three places YouTube puts a classic video renderer, in order of preference.
+export function videoRendererFromContent(content: InnerTubeRichItemContent) {
+  return content.videoRenderer ?? content.gridVideoRenderer ?? content.richGridMediaRenderer?.content?.videoRenderer;
+}
 
 export function videoIdFromData(data: unknown) {
   if (isVideoRenderer(data)) {
     return data.videoId || null;
   }
 
-  const dataParsed = dataSchema.safeParse(data);
-  const content = dataParsed.success ? dataParsed.data.content : undefined;
+  const content = isRichItemData(data) ? data.content : undefined;
   if (!content) {
     return null;
   }
 
-  if (content.videoRenderer) {
-    return content.videoRenderer.videoId || null;
-  }
-
-  if (content.gridVideoRenderer) {
-    return content.gridVideoRenderer.videoId || null;
-  }
-
-  const innerVideoRenderer = content.richGridMediaRenderer?.content?.videoRenderer;
-  if (innerVideoRenderer) {
-    return innerVideoRenderer.videoId || null;
+  const renderer = videoRendererFromContent(content);
+  if (renderer) {
+    return renderer.videoId || null;
   }
 
   if (content.lockupViewModel) {
@@ -54,11 +43,7 @@ export function videoIdFromElement(element: Element) {
 // Some lockup renderers expose videoId directly rather than contentId; either is the id, and this is
 // the one place that rule lives.
 export function videoIdFromLockup({ contentId, videoId }: LockupIdentity) {
-  return contentId || nonEmptyStringOrNull(videoId);
-}
-
-function nonEmptyStringOrNull(value: unknown) {
-  return nonEmptyStringOrNullSchema.parse(value);
+  return contentId || videoId || null;
 }
 
 export const WATCH_VIDEO_ID_PARAM = "v";

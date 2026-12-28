@@ -1,67 +1,78 @@
 import type {
   ChannelVideoPlayerRenderer,
+  InnerTubeRichItemContent,
+  InnerTubeText,
   InnerTubeVideoRenderer,
   ShortsLockupViewModel
 } from "@/subscription-feed/types/innertube";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import { type VideoSnapshot, VideoStatus } from "@/subscription-feed/types/video";
+import { videoRendererFromContent } from "@/subscription-feed/utils/video-id";
 
-import { statusFromRenderer, thumbnailUrlFromShortsLockup, viewCountFromRenderer } from "./guards";
-import type { ParseVideoParams } from "./parse-video-params";
+import { parseLockupViewModel } from "./parse-lockup";
+import { statusFromRenderer, thumbnailUrlFromShortsLockup, viewCountFromRenderer } from "./renderer-fields";
 
-type ParseRendererParams = Prettify<ParseVideoParams & { renderer: Prettify<InnerTubeVideoRenderer> }>;
+const LOCKUP_ONLY_FIELDS = {
+  metadataParts: [],
+  isChannelLive: false,
+  watchProgressPercent: null
+};
 
-export function parseRenderer({ renderer, sectionTitle, bandIndex }: ParseRendererParams) {
+function firstRunText(text: Prettify<InnerTubeText> | undefined) {
+  return text?.runs?.[0]?.text ?? text?.simpleText ?? "";
+}
+
+export function parseRenderer(renderer: Prettify<InnerTubeVideoRenderer>) {
   const { videoId, title, thumbnail, publishedTimeText } = renderer;
   if (videoId === "") {
     return null;
   }
 
-  const { runs, simpleText } = title;
   return {
+    ...LOCKUP_ONLY_FIELDS,
     videoId,
-    title: runs?.[0]?.text ?? simpleText ?? "",
+    title: firstRunText(title),
     thumbnailUrl: thumbnail.thumbnails.at(-1)?.url ?? "",
     status: statusFromRenderer(renderer),
     viewCountText: viewCountFromRenderer(renderer),
     publishedTimeText: publishedTimeText?.simpleText ?? "",
-    metadataParts: [],
-    isChannelLive: false,
-    watchProgressPercent: null,
-    sectionTitle,
-    bandIndex,
     rawRenderer: renderer
   } satisfies VideoSnapshot;
 }
 
-type ParseShortsLockupViewModelParams = Prettify<ParseVideoParams & { shortsLockup: Prettify<ShortsLockupViewModel> }>;
-
-export function parseShortsLockupViewModel({
-  shortsLockup,
-  sectionTitle,
-  bandIndex
-}: ParseShortsLockupViewModelParams) {
+export function parseShortsLockupViewModel(shortsLockup: Prettify<ShortsLockupViewModel>) {
   const { onTap, overlayMetadata, accessibilityText = "" } = shortsLockup;
-  const { videoId = "" } = onTap?.innertubeCommand?.reelWatchEndpoint ?? {};
-  if (videoId === "") {
+  const videoId = onTap?.innertubeCommand?.reelWatchEndpoint?.videoId;
+  if (!videoId) {
     return null;
   }
 
   const { primaryText, secondaryText } = overlayMetadata ?? {};
   return {
+    ...LOCKUP_ONLY_FIELDS,
     videoId,
     title: primaryText?.content ?? accessibilityText,
     thumbnailUrl: thumbnailUrlFromShortsLockup(shortsLockup),
     status: VideoStatus.Short,
     viewCountText: secondaryText?.content ?? "",
     publishedTimeText: "",
-    metadataParts: [],
-    isChannelLive: false,
-    watchProgressPercent: null,
-    sectionTitle,
-    bandIndex,
     rawRenderer: shortsLockup
   } satisfies VideoSnapshot;
+}
+
+// The one video a feed item holds, whichever renderer YouTube chose for it.
+export function parseRichItemContent(content: Prettify<InnerTubeRichItemContent>) {
+  const renderer = videoRendererFromContent(content);
+  if (renderer) {
+    return parseRenderer(renderer);
+  }
+
+  const { lockupViewModel, shortsLockupViewModel } = content;
+  if (lockupViewModel) {
+    return parseLockupViewModel(lockupViewModel);
+  }
+
+  return shortsLockupViewModel ? parseShortsLockupViewModel(shortsLockupViewModel) : null;
 }
 
 // The channel-page trailer/featured video: an inline player with its own title/views/date metadata.
@@ -72,17 +83,13 @@ export function parseChannelVideoPlayer(trailer: Prettify<ChannelVideoPlayerRend
   }
 
   return {
+    ...LOCKUP_ONLY_FIELDS,
     videoId,
-    title: title?.runs?.[0]?.text ?? title?.simpleText ?? "",
+    title: firstRunText(title),
     thumbnailUrl: "",
     status: VideoStatus.Video,
-    viewCountText: viewCountText?.simpleText ?? viewCountText?.runs?.[0]?.text ?? "",
-    publishedTimeText: publishedTimeText?.runs?.[0]?.text ?? publishedTimeText?.simpleText ?? "",
-    metadataParts: [],
-    isChannelLive: false,
-    watchProgressPercent: null,
-    sectionTitle: "",
-    bandIndex: 0,
+    viewCountText: firstRunText(viewCountText),
+    publishedTimeText: firstRunText(publishedTimeText),
     // The trailer patches its own text nodes in place and never goes through the renderer-rebuild
     // path, so rawRenderer only needs to be a valid renderer carrying the id and title.
     rawRenderer: {
@@ -94,5 +101,3 @@ export function parseChannelVideoPlayer(trailer: Prettify<ChannelVideoPlayerRend
     }
   } satisfies VideoSnapshot;
 }
-
-export { parseLockupViewModel } from "./parse-lockup";

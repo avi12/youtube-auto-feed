@@ -6,7 +6,7 @@
 // mirroring these calls back to the monitor as if YouTube had made them.
 
 import { toHex } from "@/shared/hex";
-import { OWN_REQUEST_MARKER_HEADER } from "@/shared/own-request";
+import { OWN_REQUEST_MARKER_HEADER } from "@/shared/innertube-requests";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 
 export enum InnerTubeEndpoint {
@@ -19,24 +19,11 @@ const WEB_CLIENT_NAME_ID = 1;
 const APISID_COOKIE_NAMES = ["SAPISID", "__Secure-3PAPISID", "__Secure-1PAPISID"] as const;
 
 function readCookie(name: string) {
-  for (const entry of document.cookie.split(";")) {
-    const separator = entry.indexOf("=");
-    const isMatchingEntry = separator !== -1 && entry.slice(0, separator).trim() === name;
-    if (isMatchingEntry) {
-      return entry.slice(separator + 1);
-    }
-  }
-  return null;
+  return new RegExp(`(?:^|;)\\s*${name}=([^;]+)`).exec(document.cookie)?.[1];
 }
 
 function readApisidCookie() {
-  for (const name of APISID_COOKIE_NAMES) {
-    const value = readCookie(name);
-    if (value) {
-      return value;
-    }
-  }
-  return null;
+  return APISID_COOKIE_NAMES.map(readCookie).find(Boolean);
 }
 
 // The signature is SHA-1 over "<seconds> <APISID> <origin>", sent under both the first- and

@@ -1,16 +1,15 @@
 import { isElement } from "@/shared/dom-guards";
-import { GRID_SELECTOR, RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/mirror/mirror-constants";
+import { readFeedGrid } from "@/subscription-feed/dom/feed-grid";
 import { videoIdFromRichItem } from "@/subscription-feed/dom/rich-item";
+import { RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/selectors";
 import {
   type InnerTubeRichGridItem,
   LockupBadgePosition,
   LockupBadgeStyle,
   type LockupViewModel
 } from "@/subscription-feed/types/innertube";
-import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import { videoIdFromElement, videoIdFromLockup } from "@/subscription-feed/utils/video-id";
-import { isRichGridData } from "@/subscription-feed/youtube-api/guards";
 
 import { newBadgeText } from "./new-badge-text";
 
@@ -61,10 +60,9 @@ function newBadgeOverlay() {
 type MarkVideosAsNewParams = Prettify<{
   contents: Prettify<InnerTubeRichGridItem>[];
   previousInlineIds: Set<string>;
-  isBadgeable: boolean;
 }>;
 
-export function markVideosAsNew({ contents, previousInlineIds, isBadgeable }: MarkVideosAsNewParams) {
+export function markVideosAsNew({ contents, previousInlineIds }: MarkVideosAsNewParams) {
   const expiry = Date.now() + NEW_BADGE_LIFETIME_MS;
   let isBandFront = true;
   for (const item of contents) {
@@ -74,7 +72,7 @@ export function markVideosAsNew({ contents, previousInlineIds, isBadgeable }: Ma
     }
 
     const isVideoKnown = seenVideoIds.has(videoId) || previousInlineIds.has(videoId);
-    if (isBadgeable && isBandFront && !isVideoKnown) {
+    if (isBandFront && !isVideoKnown) {
       badgeExpiryByVideoId.set(videoId, expiry);
     }
 
@@ -162,9 +160,8 @@ export function contentImageWithPaintedBadge({ painted, contentImage }: ContentI
 
 function itemWithBadgeState(item: Prettify<InnerTubeRichGridItem>) {
   const { richItemRenderer } = item;
-  const content = richItemRenderer?.content;
-  const lockup = content?.lockupViewModel;
-  if (!richItemRenderer || !content || !lockup) {
+  const lockup = richItemRenderer?.content?.lockupViewModel;
+  if (!lockup) {
     return item;
   }
 
@@ -181,7 +178,7 @@ function itemWithBadgeState(item: Prettify<InnerTubeRichGridItem>) {
     richItemRenderer: {
       ...richItemRenderer,
       content: {
-        ...content,
+        ...richItemRenderer?.content,
         lockupViewModel: {
           ...lockup,
           contentImage
@@ -201,15 +198,14 @@ export function withNewBadges(contents: Prettify<InnerTubeRichGridItem>[]) {
 }
 
 function repaintNewBadges() {
-  const elGrid = document.querySelector<PolymerElement>(GRID_SELECTOR);
-  if (!elGrid || !isRichGridData(elGrid.data)) {
+  const grid = readFeedGrid();
+  if (!grid) {
     return;
   }
 
-  const { contents = [] } = elGrid.data;
-  const next = withNewBadges(contents);
-  if (next !== contents) {
-    elGrid.set("data.contents", next);
+  const next = withNewBadges(grid.contents);
+  if (next !== grid.contents) {
+    grid.elGrid.set("data.contents", next);
   }
 }
 

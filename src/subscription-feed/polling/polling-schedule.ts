@@ -1,86 +1,51 @@
-import { isOnSubscriptionsPage } from "@/subscription-feed/utils/subscriptions-page";
+import { applySubscriptionChange, fetchFreshVideos } from "./polling-fetch";
+import { INITIAL_POLL_DELAY_MS, isFeedReady, POLL_INTERVAL_MS, state } from "./polling-state";
 
-import { type HandlerDeps, INITIAL_POLL_DELAY_MS, POLL_INTERVAL_MS } from "./polling-state";
+export function clearPolling() {
+  clearTimeout(state.pollingDelayTimer);
+  clearInterval(state.pollingTimer);
+}
 
-export function createScheduleHandlers({ state, getContext }: HandlerDeps) {
-  function clearPolling() {
-    if (state.pollingDelayTimer !== null) {
-      clearTimeout(state.pollingDelayTimer);
-      state.pollingDelayTimer = null;
-    }
+function poll() {
+  fetchFreshVideos().catch(() => {});
+}
 
-    if (state.pollingTimer !== null) {
-      clearInterval(state.pollingTimer);
-      state.pollingTimer = null;
-    }
+export function restartPolling() {
+  clearPolling();
+  state.pollingDelayTimer = setTimeout(() => {
+    poll();
+    state.pollingTimer = setInterval(poll, POLL_INTERVAL_MS);
+  }, INITIAL_POLL_DELAY_MS);
+}
+
+export function restartPollingAfter(refresh: () => Promise<void>) {
+  clearPolling();
+  refresh()
+    .finally(restartPolling)
+    .catch(() => {});
+}
+
+export function handlePageFocus() {
+  if (!isFeedReady()) {
+    return;
   }
 
-  function restartPolling() {
+  const isPollingPaused = document.hidden || !state.isEnabled;
+  if (isPollingPaused) {
     clearPolling();
-    // Wait out the initial delay, then poll the full feed every 5s.
-    state.pollingDelayTimer = setTimeout(() => {
-      state.pollingDelayTimer = null;
-      getContext()
-        .fetchFreshVideos()
-        .catch(() => {});
-      state.pollingTimer = setInterval(() => {
-        getContext()
-          .fetchFreshVideos()
-          .catch(() => {});
-      }, POLL_INTERVAL_MS);
-    }, INITIAL_POLL_DELAY_MS);
+    return;
   }
 
-  function handlePageFocus() {
-    const isPageFocusEligible = isOnSubscriptionsPage() && state.isDomReady;
-    if (!isPageFocusEligible) {
-      return;
-    }
-
-    const isPollingPaused = document.hidden || !state.isEnabled;
-    if (isPollingPaused) {
-      clearPolling();
-      return;
-    }
-
-    if (state.isSubscriptionChangePending) {
-      clearPolling();
-      getContext()
-        .applySubscriptionChange()
-        .finally(() => restartPolling())
-        .catch(() => {});
-      return;
-    }
-
-    const isWithinInitialDelay = Date.now() - state.pageLoadTime < INITIAL_POLL_DELAY_MS;
-    if (isWithinInitialDelay) {
-      restartPolling();
-      return;
-    }
-
-    clearPolling();
-    getContext()
-      .fetchFreshVideos()
-      .finally(() => restartPolling())
-      .catch(() => {});
+  if (state.isSubscriptionChangePending) {
+    restartPollingAfter(applySubscriptionChange);
+    return;
   }
 
-  function pausePolling() {
-    clearPolling();
+  const isWithinInitialDelay = Date.now() - state.pageLoadTime < INITIAL_POLL_DELAY_MS;
+  if (isWithinInitialDelay) {
+    restartPolling();
+    return;
   }
 
-  function resumePolling() {
-    const isPollingIdle = state.pollingDelayTimer === null && state.pollingTimer === null;
-    if (isPollingIdle) {
-      restartPolling();
-    }
-  }
-
-  return {
-    clearPolling,
-    restartPolling,
-    handlePageFocus,
-    pausePolling,
-    resumePolling
-  };
+  restartPollingAfter(fetchFreshVideos);
 }

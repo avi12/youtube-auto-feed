@@ -1,3 +1,6 @@
+import type { z } from "@/shared/zod";
+import type { thumbnailSchema } from "@/subscription-feed/youtube-api/schemas-renderers";
+
 // Newer renderer format for regular videos, plus the shortsLockupViewModel inside the Shorts shelf.
 
 export enum LockupContentType {
@@ -14,7 +17,13 @@ export enum LockupBadgePosition {
   TopStart = "THUMBNAIL_OVERLAY_BADGE_POSITION_TOP_START"
 }
 
-export interface LockupThumbnailBadge {
+export type ImageSource = z.infer<typeof thumbnailSchema>;
+
+interface ImageSources {
+  sources?: ImageSource[];
+}
+
+interface LockupThumbnailBadge {
   thumbnailBadgeViewModel?: {
     badgeStyle?: LockupBadgeStyle;
     text?: string;
@@ -50,13 +59,7 @@ export interface LockupViewModel {
   contentType: LockupContentType;
   contentImage?: {
     thumbnailViewModel?: {
-      image?: {
-        sources?: {
-          url: string;
-          width?: number;
-          height?: number;
-        }[];
-      };
+      image?: ImageSources;
       overlays?: LockupThumbnailOverlay[];
     };
   };
@@ -69,15 +72,7 @@ export interface LockupViewModel {
       image?: {
         decoratedAvatarViewModel?: {
           avatar?: {
-            avatarViewModel?: {
-              image?: {
-                sources?: {
-                  url: string;
-                  width?: number;
-                  height?: number;
-                }[];
-              };
-            };
+            avatarViewModel?: { image?: ImageSources };
           };
           liveData?: { liveBadgeText?: string };
         };
@@ -90,14 +85,7 @@ export interface LockupViewModel {
   };
 }
 
-export interface ImageSource {
-  url: string;
-  width?: number;
-  height?: number;
-}
-
 export interface ShortsLockupViewModel {
-  entityId?: string;
   accessibilityText?: string;
   onTap?: {
     innertubeCommand?: {
@@ -108,10 +96,8 @@ export interface ShortsLockupViewModel {
     primaryText?: { content?: string };
     secondaryText?: { content?: string };
   };
-  thumbnail?: { sources?: ImageSource[] };
+  thumbnail?: ImageSources;
   thumbnailViewModel?: {
-    thumbnailViewModel?: {
-      image?: { sources?: ImageSource[] };
-    };
+    thumbnailViewModel?: { image?: ImageSources };
   };
 }

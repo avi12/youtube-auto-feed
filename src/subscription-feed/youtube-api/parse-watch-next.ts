@@ -33,14 +33,12 @@ export function currentVideoFromWatchNext(response: Prettify<InnerTubeWatchNextR
 }
 
 function relatedContinuationToken(items: Prettify<WatchNextFeedItem>[]) {
-  const leaves = items.flatMap(item => [item, ...(item.itemSectionRenderer?.contents ?? [])]);
-  for (const leaf of leaves) {
-    const token = leaf.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token;
-    if (token) {
-      return token;
-    }
-  }
-  return null;
+  return (
+    items
+      .flatMap(item => [item, ...(item.itemSectionRenderer?.contents ?? [])])
+      .map(leaf => leaf.continuationItemRenderer?.continuationEndpoint?.continuationCommand?.token)
+      .find(Boolean) ?? null
+  );
 }
 
 function toRelatedPage(items: Prettify<WatchNextFeedItem>[]) {

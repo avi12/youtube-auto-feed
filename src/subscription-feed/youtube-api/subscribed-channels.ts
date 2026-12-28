@@ -16,12 +16,10 @@
 // rather than retrying every poll, and callers treat a missing set as "keep everything".
 
 import type { SubscriptionChange } from "@/shared/messaging";
-import type { InnerTubeGuideResponse } from "@/subscription-feed/types/innertube";
+import { warnInDev } from "@/shared/warn-in-dev";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 
-import { channelHandleFromUrl } from "./channel-handle";
-import { isInnerTubeGuideResponse } from "./guards";
-import { SUBSCRIPTIONS_BROWSE_ID } from "./innertube-browse";
+import { linkedChannels } from "./find-in-response";
 import { InnerTubeEndpoint, postInnerTube } from "./innertube-request";
 
 const SUBSCRIPTIONS_TRUST_MS = 30 * 60 * 1000;
@@ -30,19 +28,11 @@ const FAILED_FETCH_BACKOFF_MS = 5 * 60 * 1000;
 /** Every followed channel's id, with its handle when the guide gives one */
 export type SubscribedChannels = Map<string, string | null>;
 
-type GuideResponseItem = NonNullable<InnerTubeGuideResponse["items"]>[number];
-
 let cachedChannels: SubscribedChannels | null = null;
 let cachedUntil = 0;
 let retryAfter = 0;
 let pendingFetch: Promise<SubscribedChannels | null> | null = null;
 const leftUntilByChannelId = new Map<string, number>();
-
-function invalidateSubscriptionCache() {
-  cachedChannels = null;
-  cachedUntil = 0;
-  retryAfter = 0;
-}
 
 export function isLeftChannel(channelId: string) {
   return (leftUntilByChannelId.get(channelId) ?? 0) > Date.now();
@@ -81,7 +71,8 @@ export function isAnyChannelSubscribed({ subscribed, channelIds }: IsAnyChannelS
 export function recordSubscriptionChange({ channelIds, isSubscribed }: SubscriptionChange) {
   const isChannelUnknown = channelIds.length === 0;
   if (isSubscribed || isChannelUnknown) {
-    invalidateSubscriptionCache();
+    cachedChannels = null;
+    retryAfter = 0;
   }
 
   for (const channelId of channelIds) {
@@ -95,51 +86,21 @@ export function recordSubscriptionChange({ channelIds, isSubscribed }: Subscript
   }
 }
 
-function subscriptionItems({ guideSubscriptionsSectionRenderer, guideSectionRenderer }: GuideResponseItem) {
-  const collapsibleSection = guideSectionRenderer?.items?.find(
-    ({ guideCollapsibleSectionEntryRenderer: section }) =>
-      section?.headerEntry?.guideEntryRenderer?.navigationEndpoint?.browseEndpoint?.browseId === SUBSCRIPTIONS_BROWSE_ID
-  );
-  return (
-    guideSubscriptionsSectionRenderer?.items ??
-    collapsibleSection?.guideCollapsibleSectionEntryRenderer?.sectionItems ??
-    []
-  );
-}
-
-function channelEntries(response: InnerTubeGuideResponse) {
-  return (response.items ?? [])
-    .flatMap(subscriptionItems)
-    .flatMap(item => [
-      item.guideEntryRenderer,
-      ...(item.guideCollapsibleEntryRenderer?.expandableItems ?? []).map(expandable => expandable.guideEntryRenderer)
-    ]);
-}
-
-function toSubscribedChannels(response: InnerTubeGuideResponse) {
-  const channels: SubscribedChannels = new Map();
-  for (const entry of channelEntries(response)) {
-    const { browseId, canonicalBaseUrl } = entry?.navigationEndpoint?.browseEndpoint ?? {};
-    if (browseId && !isLeftChannel(browseId)) {
-      channels.set(browseId, channelHandleFromUrl(canonicalBaseUrl));
+// The guide also links a few channels of YouTube's own. Counting those as followed only ever keeps a video.
+function toSubscribedChannels(guide: unknown) {
+  const channels: SubscribedChannels = linkedChannels(guide);
+  for (const channelId of leftUntilByChannelId.keys()) {
+    if (isLeftChannel(channelId)) {
+      channels.delete(channelId);
     }
   }
   return channels;
 }
 
-async function fetchGuideChannels() {
-  const response = await postInnerTube({ endpoint: InnerTubeEndpoint.Guide });
-  if (!isInnerTubeGuideResponse(response)) {
-    return null;
-  }
-
-  const channels = toSubscribedChannels(response);
-  return channels.size > 0 ? channels : null;
-}
-
 async function refreshSubscribedChannels() {
-  const channels = await fetchGuideChannels();
-  if (!channels) {
+  const channels = toSubscribedChannels(await postInnerTube({ endpoint: InnerTubeEndpoint.Guide }));
+  if (channels.size === 0) {
+    warnInDev("The guide lists no channels, so shelves keep videos of channels no longer followed");
     retryAfter = Date.now() + FAILED_FETCH_BACKOFF_MS;
     return null;
   }

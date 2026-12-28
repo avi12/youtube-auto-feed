@@ -6,7 +6,7 @@ A browser extension that keeps the YouTube subscriptions feed (`/feed/subscripti
 
 - Two MAIN-world content scripts on `youtube.com/*`:
   - `src/entrypoints/fetch-interceptor.content.ts` (runAt `document_start`) - mirrors YouTube's own InnerTube `/browse` response for `FEsubscriptions` to the subscriptions-feed monitor over a typed custom-event message channel.
-  - `src/entrypoints/main.content/` - everything else. `monitor.ts` owns the polling lifecycle, `api/` parses InnerTube into `VideoSnapshot[]`, `sync.ts` diffs previous vs fresh snapshots into add/remove/reposition/move-to-front/section-move/band-move/metadata-only buckets, `dom/` does Polymer-aware mutations.
+  - The monitor - everything else. It owns the polling lifecycle, parses InnerTube into `VideoSnapshot[]`, diffs previous vs fresh snapshots for metadata edits (patched in place), and mirrors the response's order into the grid for added, removed and moved videos, all through Polymer-aware mutations.
 - Polling cadence: 5s full feed, 10s metadata-only. Polling pauses while the tab is hidden.
 - The mobile site (`m.youtube.com`, for Firefox for Android) gets a MAIN-world monitor of its own. Its app is not Polymer: setting `.data` never repaints, so the monitor hands the merged feed to the app's own `reloadContinuationItemsCommand` through the `yt-innertube-command` window event, which keeps the tiles and the scroll. The grid's own `data.contents` keeps the first page forever, so the current feed is read off the tiles. Videos loaded by scrolling stay; only what a tile shows decides whether it changed.
 - Video pages (`/watch`, `/shorts`) get an opt-in monitor of their own (popup setting, off by default). It never refetches the watch page HTML (that soft-blocks the video); it asks InnerTube `/next` - following the selected related chip and any scrolled pages - and lets YouTube refresh views, likes and date through YouTube's own update command. Switching it on refreshes at once, then every 10s; switching it off stops it.
@@ -153,5 +153,4 @@ Compare output band-by-band: same section names, same counts, Chrome's IDs prese
 
 ## Lint exemptions
 
-- `src/subscription-feed/polling/polling.ts` may use a type assertion: `createSubscriptionMonitor` builds the `MonitorContext` in stages, each handler factory adding its methods to the same object, so the empty-methods object is asserted once
 - `__ytafFeedMessenger`, `__ytafHonorsSemiSubTags`, `__ytafDebug` and `__YTAF_DEBUG__` are read by other worlds (semi-sub, the dev server) under those exact names, so they are `allowedNames` in `.oxlintrc.json`

@@ -1,6 +1,6 @@
 import { isInViewport, nextFrame } from "@/subscription-feed/dom/animations";
 import { createRemovalGhosts, dissolveRemovalGhosts } from "@/subscription-feed/dom/mirror/mirror-ghosts";
-import { glideToRest, pinAtOffset } from "@/subscription-feed/dom/mirror/mirror-glide";
+import { glideToRest, pinAtPosition, positionIn } from "@/subscription-feed/dom/mirror/mirror-glide";
 import { isAnimationsEnabled } from "@/subscription-feed/settings-state";
 import type { RelatedSectionData } from "@/subscription-feed/types/innertube";
 import type { PolymerElement } from "@/subscription-feed/types/polymer";
@@ -11,6 +11,7 @@ import { fetchVideoChannel } from "@/subscription-feed/youtube-api/oembed";
 
 import {
   readRelatedTiles,
+  RELATED_RESULTS_SELECTOR,
   relatedChips,
   relatedLockupElements,
   relatedSectionContents,
@@ -34,8 +35,6 @@ import {
 const ABSENT_POLLS_BEFORE_PROBE = 3;
 const AVAILABLE_TRUST_MS = 10 * 60 * 1000;
 const MAX_PROBES_PER_POLL = 2;
-
-const RELATED_RESULTS_SELECTOR = "ytd-watch-next-secondary-results-renderer";
 
 const absentPollsByVideoId = new Map<string, number>();
 const availableUntilByVideoId = new Map<string, number>();
@@ -76,18 +75,14 @@ async function probeDeletedVideoIds(candidates: string[]) {
       isAvailable: (await fetchVideoChannel(videoId)).isAvailable
     }))
   );
-  const confirmedDeletions = new Set<string>();
   for (const { videoId, isAvailable } of verdicts) {
     absentPollsByVideoId.delete(videoId);
 
     if (isAvailable) {
       availableUntilByVideoId.set(videoId, Date.now() + AVAILABLE_TRUST_MS);
-      continue;
     }
-
-    confirmedDeletions.add(videoId);
   }
-  return confirmedDeletions;
+  return new Set(verdicts.filter(({ isAvailable }) => !isAvailable).map(({ videoId }) => videoId));
 }
 
 type SectionRemovalParams = Prettify<{
@@ -155,28 +150,6 @@ function observeRestores() {
   });
 }
 
-function glideSurvivors(survivorRects: Map<HTMLElement, DOMRect>) {
-  const elGliders: HTMLElement[] = [];
-  for (const [elLockup, before] of survivorRects) {
-    const after = elLockup.getBoundingClientRect();
-    const isPinned = pinAtOffset({
-      elGlider: elLockup,
-      deltaX: before.left - after.left,
-      deltaY: before.top - after.top
-    });
-    if (isPinned) {
-      elGliders.push(elLockup);
-    }
-  }
-  return elGliders;
-}
-
-function releaseGliders(elGliders: HTMLElement[]) {
-  for (const elGlider of elGliders) {
-    glideToRest(elGlider);
-  }
-}
-
 async function removeFromSection({ elSection, removedVideoIds }: SectionRemovalParams) {
   const elLockups = relatedLockupElements(elSection);
   const elRemoved = elLockups.filter(elLockup => removedVideoIds.has(videoIdFromRelatedLockup(elLockup) ?? ""));
@@ -189,19 +162,22 @@ async function removeFromSection({ elSection, removedVideoIds }: SectionRemovalP
     return;
   }
 
-  const survivorRects = new Map(
-    elLockups
-      .filter(elLockup => !elRemoved.includes(elLockup))
-      .map(elLockup => [elLockup, elLockup.getBoundingClientRect()])
-  );
+  const survivors = elLockups
+    .filter(elLockup => !elRemoved.includes(elLockup))
+    .map(elItem => ({
+      elItem,
+      before: positionIn({ elItem })
+    }));
   const ghosts = createRemovalGhosts(elRemoved);
   spliceRemovedItems({
     elSection,
     removedVideoIds
   });
-  const elGliders = glideSurvivors(survivorRects);
+  const gliders = survivors.filter(survivor => pinAtPosition(survivor));
   await nextFrame();
-  releaseGliders(elGliders);
+  for (const { elItem } of gliders) {
+    glideToRest(elItem);
+  }
   dissolveRemovalGhosts(ghosts);
 }
 

@@ -1,66 +1,43 @@
+import { readFeedGrid } from "@/subscription-feed/dom/feed-grid";
 import { markVideosAsNew, withNewBadges } from "@/subscription-feed/dom/new-badge/new-badge";
 import { thumbnailUrlFromRichItem, videoIdFromRichItem } from "@/subscription-feed/dom/rich-item";
 import { isAnimationsEnabled } from "@/subscription-feed/settings-state";
 import type { InnerTubeRichGridItem } from "@/subscription-feed/types/innertube";
 import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
-import { isRichGridData } from "@/subscription-feed/youtube-api/guards";
 
-import { collectInlineVideoIds, composeNewContents, isReferenceEqualArray } from "./mirror-compose";
-import { GRID_SELECTOR } from "./mirror-constants";
-import { findRemovedViewportTiles } from "./mirror-find-tiles";
+import { composeNewContents, videoEntries, videoIdsIn, withoutUnsubscribedVideos } from "./mirror-band";
 import { setContentsWithFlip } from "./mirror-flip";
-import { createRemovalGhosts } from "./mirror-ghosts";
+import { awaitImagesReady, repaintInsertedThumbnails } from "./mirror-images";
 import { alignOpenMenuToItsVideo } from "./mirror-open-menu";
 import { pruneUnsubscribedShelfVideos } from "./mirror-shelf-prune";
 import { mirrorSemiSubscribedShelfVideos } from "./mirror-shelf-semi-sub";
-import { awaitImagesReady, repaintInsertedThumbnails } from "./mirror-thumbnails";
-import { withoutUnsubscribedVideos } from "./mirror-unsubscribed";
 
 type MirrorFromApiParams = Prettify<{
   apiContents: Prettify<InnerTubeRichGridItem>[];
   hiddenVideoIds: Set<string>;
-  isInitialLoad: boolean;
 }>;
-
-function readFeedGrid() {
-  const elGrid = document.querySelector<PolymerElement>(GRID_SELECTOR);
-  if (!elGrid || !isRichGridData(elGrid.data)) {
-    return null;
-  }
-
-  const { contents: currentContents = [] } = elGrid.data;
-  return currentContents.length > 0
-    ? {
-        elGrid,
-        currentContents
-      }
-    : null;
-}
 
 // The feed on screen stands in for the response, so a channel the user just left is gone before any
 // request is made.
 export async function dropUnsubscribedVideos() {
   const grid = readFeedGrid();
-  if (!grid) {
+  if (!grid || grid.contents.length === 0) {
     return;
   }
 
-  pruneUnsubscribedShelfVideos(grid.currentContents).catch(() => {});
+  pruneUnsubscribedShelfVideos(grid.contents).catch(() => {});
   await writeGridContents({
     ...grid,
-    composedContents: withoutUnsubscribedVideos(grid.currentContents),
-    isInitialLoad: false
+    composedContents: withoutUnsubscribedVideos(grid.contents)
   });
 }
 
-export async function mirrorFromApi({ apiContents, hiddenVideoIds, isInitialLoad }: MirrorFromApiParams) {
+export async function mirrorFromApi({ apiContents, hiddenVideoIds }: MirrorFromApiParams) {
   const grid = readFeedGrid();
-  if (!grid) {
+  if (!grid || grid.contents.length === 0) {
     return;
   }
-
-  const { elGrid, currentContents } = grid;
 
   // Removal spans every band (Latest plus rich shelves); the inline reflow below only handles Latest,
   // so reconcile the shelves here. Runs before the unchanged-inline early return so a video that lives
@@ -72,59 +49,42 @@ export async function mirrorFromApi({ apiContents, hiddenVideoIds, isInitialLoad
   });
   pruneUnsubscribedShelfVideos(apiContents).catch(() => {});
 
-  // YouTube Semi-Subscribe hides these on purpose, so they skip the grace a briefly missing video gets.
-  const composedContents = withoutHiddenVideos({
-    contents: withoutUnsubscribedVideos(
-      composeNewContents({
-        apiContents,
-        currentContents
-      })
-    ),
-    hiddenVideoIds
-  });
+  const listedContents = withoutUnsubscribedVideos(
+    composeNewContents({
+      apiContents,
+      currentContents: grid.contents
+    })
+  );
   await writeGridContents({
-    elGrid,
-    currentContents,
-    composedContents,
-    isInitialLoad
+    ...grid,
+    // YouTube Semi-Subscribe hides these on purpose, so they skip the grace a briefly missing video gets.
+    composedContents:
+      hiddenVideoIds.size === 0
+        ? listedContents
+        : listedContents.filter(item => !hiddenVideoIds.has(videoIdFromRichItem(item) ?? ""))
   });
 }
 
 type WriteGridContentsParams = Prettify<{
   elGrid: PolymerElement;
-  currentContents: Prettify<InnerTubeRichGridItem>[];
+  contents: Prettify<InnerTubeRichGridItem>[];
   composedContents: Prettify<InnerTubeRichGridItem>[];
-  isInitialLoad: boolean;
 }>;
 
-async function writeGridContents({
-  elGrid,
-  currentContents,
-  composedContents,
-  isInitialLoad
-}: WriteGridContentsParams) {
-  const previousInlineIds = collectInlineVideoIds(currentContents);
-  const { newlyInsertedIds, newThumbnailUrls } = collectNewlyInsertedTiles({
-    newContents: composedContents,
-    previousInlineIds
-  });
-  // The first pass mirrors the feed the page was served with; nothing in it arrived while the user was
-  // reading, so that pass only records what the feed already held.
+async function writeGridContents({ elGrid, contents: currentContents, composedContents }: WriteGridContentsParams) {
+  const previousInlineIds = videoIdsIn(currentContents);
   markVideosAsNew({
     contents: composedContents,
-    previousInlineIds,
-    isBadgeable: !isInitialLoad
+    previousInlineIds
   });
 
   const newContents = withNewBadges(composedContents);
   // A pass that only added or lapsed a badge leaves the band itself untouched, so it skips the entrance
   // animation, the removal ghosts and the thumbnail wait.
-  if (
-    isReferenceEqualArray({
-      left: currentContents,
-      right: composedContents
-    })
-  ) {
+  const isBandUntouched =
+    currentContents.length === composedContents.length &&
+    currentContents.every((item, i) => item === composedContents[i]);
+  if (isBandUntouched) {
     if (newContents !== currentContents) {
       elGrid.set("data.contents", newContents);
     }
@@ -132,59 +92,20 @@ async function writeGridContents({
     return;
   }
 
+  const newEntries = videoEntries(composedContents).filter(({ videoId }) => !previousInlineIds.has(videoId));
+  const newlyInsertedIds = new Set(newEntries.map(entry => entry.videoId));
   repaintInsertedThumbnails(newlyInsertedIds).catch(() => {});
 
   if (!isAnimationsEnabled()) {
     elGrid.set("data.contents", newContents);
     alignOpenMenuToItsVideo();
-  } else {
-    await awaitImagesReady(newThumbnailUrls.values());
-    const removalGhosts = createRemovalGhosts(findRemovedViewportTiles(newContents));
-    await setContentsWithFlip({
-      elGrid,
-      newContents,
-      newlyInsertedIds,
-      newThumbnailUrls,
-      removalGhosts
-    });
-  }
-}
-
-type CollectNewlyInsertedTilesParams = Prettify<{
-  newContents: Prettify<InnerTubeRichGridItem>[];
-  previousInlineIds: Set<string>;
-}>;
-
-function collectNewlyInsertedTiles({ newContents, previousInlineIds }: CollectNewlyInsertedTilesParams) {
-  const newlyInsertedIds = new Set<string>();
-  const newThumbnailUrls = new Map<string, string>();
-  for (const item of newContents) {
-    const videoId = videoIdFromRichItem(item);
-    if (!videoId || previousInlineIds.has(videoId)) {
-      continue;
-    }
-
-    newlyInsertedIds.add(videoId);
-    const thumbnailUrl = thumbnailUrlFromRichItem(item);
-    if (thumbnailUrl) {
-      newThumbnailUrls.set(videoId, thumbnailUrl);
-    }
-  }
-  return {
-    newlyInsertedIds,
-    newThumbnailUrls
-  };
-}
-
-type WithoutHiddenVideosParams = Prettify<{
-  contents: Prettify<InnerTubeRichGridItem>[];
-  hiddenVideoIds: Set<string>;
-}>;
-
-function withoutHiddenVideos({ contents, hiddenVideoIds }: WithoutHiddenVideosParams) {
-  if (hiddenVideoIds.size === 0) {
-    return contents;
+    return;
   }
 
-  return contents.filter(item => !hiddenVideoIds.has(videoIdFromRichItem(item) ?? ""));
+  await awaitImagesReady(newEntries.map(({ item }) => thumbnailUrlFromRichItem(item)).filter(Boolean));
+  await setContentsWithFlip({
+    elGrid,
+    newContents,
+    newlyInsertedIds
+  });
 }

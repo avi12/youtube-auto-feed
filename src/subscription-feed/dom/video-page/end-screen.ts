@@ -1,5 +1,5 @@
 import { isAnchorElement } from "@/shared/dom-guards";
-import { applyWithDissolve, setNodeTextIfChanged } from "@/subscription-feed/dom/update/dissolve";
+import { applyWithDissolve } from "@/subscription-feed/dom/update/dissolve";
 import { crossfadeBackgroundImage } from "@/subscription-feed/dom/update/thumbnail";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import { videoIdFromWatchHref } from "@/subscription-feed/utils/video-id";
@@ -53,6 +53,7 @@ export function resetEndScreenTracking() {
 
 interface EndScreenTile {
   elTile: HTMLElement;
+  elImage: HTMLElement | null;
   layout: EndScreenTileLayout;
   videoId: string;
 }
@@ -67,6 +68,7 @@ function readEndScreenTiles() {
       if (videoId) {
         tiles.push({
           elTile,
+          elImage: elTile.querySelector<HTMLElement>(layout.imageSelector),
           layout,
           videoId
         });
@@ -76,8 +78,8 @@ function readEndScreenTiles() {
   return tiles;
 }
 
-function isPartShown({ text, part }: { text: string; part: string }) {
-  return part !== "" && text.includes(part);
+function detailParts({ viewCountText, publishedTimeText }: Prettify<EndScreenVideo>) {
+  return [viewCountText, publishedTimeText];
 }
 
 type RefreshedDetailParams = Prettify<{
@@ -87,33 +89,16 @@ type RefreshedDetailParams = Prettify<{
 }>;
 
 function refreshedDetail({ text, shownVersions, fresh }: RefreshedDetailParams) {
-  const shown = shownVersions.find(
-    version =>
-      isPartShown({
-        text,
-        part: version.viewCountText
-      }) ||
-      isPartShown({
-        text,
-        part: version.publishedTimeText
-      })
-  );
+  const shown = shownVersions.find(version => detailParts(version).some(part => part !== "" && text.includes(part)));
   if (!shown) {
     return text;
   }
 
-  const parts = [
-    [shown.viewCountText, fresh.viewCountText],
-    [shown.publishedTimeText, fresh.publishedTimeText]
-  ] as const;
+  const freshParts = detailParts(fresh);
   let refreshed = text;
-  for (const [shownPart, freshPart] of parts) {
-    const isPartRefreshable =
-      isPartShown({
-        text: refreshed,
-        part: shownPart
-      }) && freshPart !== "";
-    refreshed = isPartRefreshable ? refreshed.replace(shownPart, freshPart) : refreshed;
+  for (const [iPart, shownPart] of detailParts(shown).entries()) {
+    const freshPart = freshParts[iPart];
+    refreshed = shownPart && freshPart ? refreshed.replace(shownPart, freshPart) : refreshed;
   }
 
   return refreshed;
@@ -130,24 +115,25 @@ type RefreshEndScreenTileParams = Prettify<
   }
 >;
 
-async function refreshEndScreenTile({ elTile, layout, shownVersions, fresh }: RefreshEndScreenTileParams) {
+async function refreshEndScreenTile({ elTile, elImage, layout, shownVersions, fresh }: RefreshEndScreenTileParams) {
   const textChanges = new Map<HTMLElement, string>();
-  const elTitle = elTile.querySelector<HTMLElement>(layout.titleSelector);
-  if (elTitle && fresh.title !== "" && elTitle.textContent !== fresh.title) {
-    textChanges.set(elTitle, fresh.title);
-  }
+  for (const selector of [layout.titleSelector, ...layout.detailSelectors]) {
+    const elNode = elTile.querySelector<HTMLElement>(selector);
+    if (!elNode) {
+      continue;
+    }
 
-  for (const detailSelector of layout.detailSelectors) {
-    const elDetail = elTile.querySelector<HTMLElement>(detailSelector);
-    const text = elDetail?.textContent ?? "";
-    const refreshed = refreshedDetail({
-      text,
-      shownVersions,
-      fresh
-    });
-    const isTextChanged = elDetail && refreshed !== text;
-    if (isTextChanged) {
-      textChanges.set(elDetail, refreshed);
+    const text = elNode.textContent;
+    const refreshed =
+      selector === layout.titleSelector
+        ? fresh.title || text
+        : refreshedDetail({
+            text,
+            shownVersions,
+            fresh
+          });
+    if (refreshed !== text) {
+      textChanges.set(elNode, refreshed);
     }
   }
 
@@ -155,18 +141,14 @@ async function refreshEndScreenTile({ elTile, layout, shownVersions, fresh }: Re
     elements: [...textChanges.keys()],
     apply() {
       for (const [elNode, newText] of textChanges) {
-        setNodeTextIfChanged({
-          elNode,
-          newText
-        });
+        elNode.textContent = newText;
       }
     }
   });
 
-  const elImage = elTile.querySelector<HTMLElement>(layout.imageSelector);
   const isPictureMoved =
     !!elImage && fresh.thumbnailUrl !== "" && pathOf(paintedBackgroundUrl(elImage)) !== pathOf(fresh.thumbnailUrl);
-  if (elImage && isPictureMoved) {
+  if (isPictureMoved) {
     await crossfadeBackgroundImage({
       elImage,
       src: fresh.thumbnailUrl
@@ -210,13 +192,8 @@ export async function refreshEndScreenPictures(isRecheckDue: boolean) {
     checkedPictures = new WeakSet();
   }
 
-  const elImages = readEndScreenTiles().flatMap(({ elTile, layout }) => {
-    const elImage = elTile.querySelector<HTMLElement>(layout.imageSelector);
-    if (!elImage) {
-      return [];
-    }
-
-    const isUnchecked = elImage.checkVisibility() && !checkedPictures.has(elImage);
+  const elImages = readEndScreenTiles().flatMap(({ elImage }) => {
+    const isUnchecked = !!elImage && elImage.checkVisibility() && !checkedPictures.has(elImage);
     return isUnchecked ? [elImage] : [];
   });
   for (const elImage of elImages) {

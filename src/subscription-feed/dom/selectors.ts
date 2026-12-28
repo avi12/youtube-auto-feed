@@ -1,0 +1,9 @@
+export const GRID_SELECTOR = "ytd-rich-grid-renderer";
+export const RICH_ITEM_SELECTOR = "ytd-rich-item-renderer";
+export const GRID_ITEM_SELECTOR = `${GRID_SELECTOR} > #contents > ${RICH_ITEM_SELECTOR}`;
+export const RICH_SHELF_SELECTOR = "ytd-rich-shelf-renderer";
+export const LEGACY_SHELF_SELECTOR = "ytd-shelf-renderer";
+export const GRID_VIDEO_SELECTOR = "ytd-grid-video-renderer";
+export const CHANNEL_TRAILER_SELECTOR = "ytd-channel-video-player-renderer";
+export const LOCKUP_SELECTOR = "yt-lockup-view-model";
+export const SHORTS_LOCKUP_SELECTOR = "ytm-shorts-lockup-view-model-v2, ytm-shorts-lockup-view-model";

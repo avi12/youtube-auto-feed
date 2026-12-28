@@ -33,9 +33,3 @@ export function defaultSettings() {
     isVideoPageUpdatesEnabled: false
   };
 }
-
-export function settingChange({ name, isEnabled }: { name: SettingName; isEnabled: boolean }) {
-  const change: Partial<FeedSettings> = {};
-  change[name] = isEnabled;
-  return change;
-}

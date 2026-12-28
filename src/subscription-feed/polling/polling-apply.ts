@@ -1,93 +1,65 @@
-import { detectAndApplyChanges } from "@/subscription-feed/diff";
-import { captureBandLayout, normalizeCollapsedShelfRows } from "@/subscription-feed/dom/band/band-layout";
+import { detectAndApplyMetadataChanges, withStickyWatchProgress } from "@/subscription-feed/diff/metadata-diff";
+import { cleanOrphanedGridItems } from "@/subscription-feed/dom/cleanup/orphan-cleanup";
+import { mirrorFromApi } from "@/subscription-feed/dom/mirror/mirror";
+import type { VideoSnapshot } from "@/subscription-feed/types/video";
 import { isOnSubscriptionsPage } from "@/subscription-feed/utils/subscriptions-page";
-import { isInnerTubeBrowseResponse } from "@/subscription-feed/youtube-api/guards";
-import {
-  extractApiContents,
-  extractApiSectionOrder,
-  extractHiddenVideoIds,
-  parseApiResponse
-} from "@/subscription-feed/youtube-api/parse-response";
+import { browseResultFrom } from "@/subscription-feed/youtube-api/parse-response";
 
-import {
-  type ApplyChangesParams,
-  type HandlerDeps,
-  preloadSnapshotThumbnails,
-  rebuildBaselineFromDom
-} from "./polling-state";
+import { applyExclusively, type FeedPayload, state } from "./polling-state";
 
-export function createApplyHandlers({ state }: HandlerDeps) {
-  async function applyChanges({ payload, isInitialLoad = false }: ApplyChangesParams) {
-    if (state.isApplyingChanges) {
-      return false;
-    }
-
-    state.isApplyingChanges = true;
-    try {
-      const result = await detectAndApplyChanges({
-        freshSnapshots: payload.snapshots,
-        apiContents: payload.apiContents,
-        hiddenVideoIds: payload.hiddenVideoIds,
-        previousSnapshot: state.lastSnapshot,
-        isInitialLoad
-      });
-      state.lastSnapshot = result.snapshot;
-
-      const isLayoutRefreshable = !isInitialLoad && state.initialBandLayout !== null;
-      if (isLayoutRefreshable) {
-        const updatedLayout = captureBandLayout();
-        if (updatedLayout !== null) {
-          state.initialBandLayout = updatedLayout;
-        }
-      }
-
-      if (isInitialLoad) {
-        rebuildBaselineFromDom({
-          state,
-          trimmedVideoIds: await normalizeCollapsedShelfRows()
-        });
-      }
-
-      return true;
-    } finally {
-      state.isApplyingChanges = false;
+export function preloadSnapshotThumbnails(snapshots: VideoSnapshot[]) {
+  for (const { thumbnailUrl } of snapshots) {
+    if (thumbnailUrl) {
+      new Image().src = thumbnailUrl;
     }
   }
+}
 
-  function handleBrowseResponse(response: unknown) {
-    if (!isOnSubscriptionsPage()) {
-      return;
+export function applyChanges({ snapshots, apiContents, hiddenVideoIds }: FeedPayload) {
+  return applyExclusively(async () => {
+    const previousSnapshot = state.lastSnapshot;
+    // Runs before the mirror so metadata changes on a structural poll patch the DOM instead of being absorbed.
+    const { deferredVideoIds } = detectAndApplyMetadataChanges({
+      previousSnapshot,
+      freshSnapshots: snapshots
+    });
+    const freshSnapshot = new Map<string, VideoSnapshot>();
+    for (const fresh of snapshots) {
+      const previous = previousSnapshot.get(fresh.videoId);
+      const isDeferred = !!previous && deferredVideoIds.has(fresh.videoId);
+      freshSnapshot.set(
+        fresh.videoId,
+        isDeferred
+          ? previous
+          : withStickyWatchProgress({
+              fresh,
+              previous
+            })
+      );
     }
 
-    if (!isInnerTubeBrowseResponse(response)) {
-      return;
-    }
+    await mirrorFromApi({
+      apiContents,
+      hiddenVideoIds
+    });
+    cleanOrphanedGridItems();
+    state.lastSnapshot = freshSnapshot;
+  });
+}
 
-    const snapshots = parseApiResponse(response);
-    if (snapshots.length === 0) {
-      return;
-    }
-
-    preloadSnapshotThumbnails(snapshots);
-
-    const payload = {
-      snapshots,
-      sectionOrder: extractApiSectionOrder(response),
-      apiContents: extractApiContents(response),
-      hiddenVideoIds: extractHiddenVideoIds(response)
-    };
-    state.pendingApiSnapshots = payload;
-    state.pendingApiSnapshotsTime = Date.now();
-
-    const isImmediatelyApplicable =
-      state.isDomReady && !document.hidden && state.isEnabled && !state.isSubscriptionFetchInProgress;
-    if (isImmediatelyApplicable) {
-      applyChanges({ payload }).catch(() => {});
-    }
+export function handleBrowseResponse(response: unknown) {
+  const payload = isOnSubscriptionsPage() ? browseResultFrom(response) : null;
+  if (!payload) {
+    return;
   }
 
-  return {
-    applyChanges,
-    handleBrowseResponse
-  };
+  preloadSnapshotThumbnails(payload.snapshots);
+  state.pendingApiSnapshots = payload;
+  state.pendingApiSnapshotsTime = Date.now();
+
+  const isImmediatelyApplicable =
+    state.isDomReady && !document.hidden && state.isEnabled && !state.isSubscriptionFetchInProgress;
+  if (isImmediatelyApplicable) {
+    applyChanges(payload).catch(() => {});
+  }
 }

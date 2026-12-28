@@ -1,21 +1,16 @@
 import { hasMetadataChange, withStickyWatchProgress } from "@/subscription-feed/diff/metadata-diff";
-import { isThumbnailChanged, isThumbnailUrlRotated } from "@/subscription-feed/dom/rich-item";
-import { isSwapHeldOffByHover } from "@/subscription-feed/dom/update/apply-targeted";
-import { applyWithDissolve } from "@/subscription-feed/dom/update/dissolve";
+import { isSwapHeldOffByHover, patchLockup } from "@/subscription-feed/dom/update/apply-targeted";
 import { mutateLockupViewModelInPlace } from "@/subscription-feed/dom/update/lockup-mutate-in-place";
-import {
-  applyLockupTextChanges,
-  changingLockupTextElements,
-  collectLockupTextElements
-} from "@/subscription-feed/dom/update/text-fields";
-import { crossfadeChangedThumbnail, findThumbnailImg } from "@/subscription-feed/dom/update/thumbnail";
+import { collectLockupTextElements } from "@/subscription-feed/dom/update/text-fields";
+import { findThumbnailImg } from "@/subscription-feed/dom/update/thumbnail-locate";
 import { lockupWithWatchProgress } from "@/subscription-feed/dom/update/watch-progress";
 import type { LockupViewModel, RelatedChipData } from "@/subscription-feed/types/innertube";
 import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
-import type { VideoSnapshot } from "@/subscription-feed/types/video";
+import type { SnapshotPair, VideoSnapshot } from "@/subscription-feed/types/video";
 import { writeElementData } from "@/subscription-feed/utils/element-data";
 import { isPolymerElement } from "@/subscription-feed/utils/polymer";
+import { isThumbnailUrlChanged } from "@/subscription-feed/utils/thumbnail-change";
 import { videoIdFromLockup, videoIdFromWatchHref } from "@/subscription-feed/utils/video-id";
 import { isLockupViewModel, isRelatedChipData, isRelatedSectionData } from "@/subscription-feed/youtube-api/guards";
 import { parseLockupViewModel } from "@/subscription-feed/youtube-api/parse-lockup";
@@ -27,9 +22,10 @@ import { parseLockupViewModel } from "@/subscription-feed/youtube-api/parse-lock
 // pulses, thumbnail crossfades) and its model lockup is updated to match, so YouTube re-rendering the
 // list later paints the same current values.
 
-const RELATED_SECTION_SELECTOR = "ytd-watch-next-secondary-results-renderer ytd-item-section-renderer";
+export const RELATED_RESULTS_SELECTOR = "ytd-watch-next-secondary-results-renderer";
+const RELATED_SECTION_SELECTOR = `${RELATED_RESULTS_SELECTOR} ytd-item-section-renderer`;
 const RELATED_LOCKUP_SELECTOR = ":scope > #contents > yt-lockup-view-model";
-const CHIP_SELECTOR = "ytd-watch-next-secondary-results-renderer yt-chip-cloud-chip-renderer";
+const CHIP_SELECTOR = `${RELATED_RESULTS_SELECTOR} yt-chip-cloud-chip-renderer`;
 const SELECTED_CHIP_ATTRIBUTE = "selected";
 const WATCH_LINK_SELECTOR = "a[href*='/watch?']";
 
@@ -104,63 +100,33 @@ export function selectedRelatedChipToken() {
   return elChip?.data.navigationEndpoint?.continuationCommand?.token ?? null;
 }
 
-type ApplyRelatedTileUpdateParams = Prettify<
-  RelatedTile & {
-    previous: Prettify<VideoSnapshot>;
-    fresh: Prettify<VideoSnapshot>;
-    incoming: Prettify<LockupViewModel>;
-  }
->;
+type ApplyRelatedTileUpdateParams = Prettify<RelatedTile & SnapshotPair & { incoming: Prettify<LockupViewModel> }>;
 
-async function applyRelatedTileUpdate({ elLockup, lockup, previous, fresh, incoming }: ApplyRelatedTileUpdateParams) {
-  const refs = collectLockupTextElements(elLockup);
-  const textElements = changingLockupTextElements({
-    refs,
-    fresh
-  });
-  const thumbnailUrls = {
-    previousUrl: previous.thumbnailUrl,
-    freshUrl: fresh.thumbnailUrl,
-    freshStatus: fresh.status
-  };
-  const isThumbnailQueryRotated = isThumbnailUrlRotated(thumbnailUrls);
-  const isThumbnailChanging = isThumbnailChanged(thumbnailUrls);
-  const elImg = isThumbnailChanging || isThumbnailQueryRotated ? findThumbnailImg(elLockup) : null;
-  const isThumbnailSwapping =
-    !!elImg &&
-    (await crossfadeChangedThumbnail({
-      elImg,
-      previousUrl: previous.thumbnailUrl,
-      freshUrl: fresh.thumbnailUrl,
-      isSamePathRotation: isThumbnailQueryRotated
-    }));
-
-  applyWithDissolve({
-    elements: textElements,
-    apply() {
-      applyLockupTextChanges({
-        refs,
-        fresh
-      });
+async function applyRelatedTileUpdate(update: ApplyRelatedTileUpdateParams) {
+  const { elLockup, lockup, fresh, incoming } = update;
+  await patchLockup({
+    ...update,
+    elImg: isThumbnailUrlChanged(update) ? findThumbnailImg(elLockup) : null,
+    refs: collectLockupTextElements(elLockup),
+    mutateModel(isContentImagePreserved) {
       mutateLockupViewModelInPlace({
         existing: lockup,
         incoming: lockupWithWatchProgress({
           lockup: incoming,
           percent: fresh.watchProgressPercent
         }),
-        preserveContentImage: !isThumbnailSwapping
+        isContentImagePreserved
+      });
+    },
+    repaint() {
+      writeElementData({
+        element: elLockup,
+        data: {
+          ...lockup
+        }
       });
     }
   });
-
-  if (previous.watchProgressPercent !== fresh.watchProgressPercent) {
-    writeElementData({
-      element: elLockup,
-      data: {
-        ...lockup
-      }
-    });
-  }
 }
 
 // A hovered tile is playing its inline preview; its update waits for the pointer to leave, and the next
@@ -170,37 +136,32 @@ export async function applyRelatedUpdates(freshSnapshots: Prettify<VideoSnapshot
   const updates: Promise<void>[] = [];
   for (const rawFresh of freshSnapshots) {
     const tile = tiles.get(rawFresh.videoId);
-    const incoming = isLockupViewModel(rawFresh.rawRenderer) ? rawFresh.rawRenderer : null;
-    const previous = tile
-      ? parseLockupViewModel({
-          lockup: tile.lockup,
-          sectionTitle: "",
-          bandIndex: 0
-        })
-      : null;
-    const fresh = withStickyWatchProgress({
-      fresh: rawFresh,
-      previous: previous ?? undefined
-    });
-    const isUpdatable =
-      !!tile &&
-      !!incoming &&
-      !!previous &&
-      hasMetadataChange({
-        previous,
-        fresh
-      });
-    if (!isUpdatable) {
+    const incoming = rawFresh.rawRenderer;
+    const isPaired = !!tile && isLockupViewModel(incoming);
+    if (!isPaired) {
       continue;
     }
 
-    if (
-      isSwapHeldOffByHover({
+    const previous = parseLockupViewModel(tile.lockup);
+    if (!previous) {
+      continue;
+    }
+
+    const fresh = withStickyWatchProgress({
+      fresh: rawFresh,
+      previous
+    });
+    const isUpdatable =
+      hasMetadataChange({
+        previous,
+        fresh
+      }) &&
+      !isSwapHeldOffByHover({
         elItem: tile.elLockup,
         fresh,
         previous
-      })
-    ) {
+      });
+    if (!isUpdatable) {
       continue;
     }
 

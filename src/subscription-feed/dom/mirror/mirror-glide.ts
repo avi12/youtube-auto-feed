@@ -1,9 +1,16 @@
+import { isInViewport, nextFrame } from "@/subscription-feed/dom/animations";
+import type { InnerTubeRichGridItem } from "@/subscription-feed/types/innertube";
+import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
+import { flushPolymerRender } from "@/subscription-feed/utils/polymer";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
-import { SURVIVOR_GLIDE_EASING, SURVIVOR_SHIFT_MS } from "./mirror-constants";
+import { SURVIVOR_GLIDE_CURVE, SURVIVOR_SHIFT_MS } from "./mirror-constants";
 
 const MIN_GLIDE_PX = 1;
 const GLIDE_PROPERTY = "translate";
+const MILLISECONDS_PER_FRAME = 1000 / 60;
+const GLIDE_FRAMES = Math.ceil(SURVIVOR_SHIFT_MS / MILLISECONDS_PER_FRAME);
 
 type PinAtOffsetParams = Prettify<{
   elGlider: HTMLElement;
@@ -66,10 +73,144 @@ async function clearTransitionOnceGlided({ elGlider, glide }: ClearTransitionPar
 export function glideToRest(elGlider: HTMLElement) {
   const glide = Symbol(GLIDE_PROPERTY);
   latestGlides.set(elGlider, glide);
-  elGlider.style.transition = `${GLIDE_PROPERTY} ${SURVIVOR_SHIFT_MS}ms ${SURVIVOR_GLIDE_EASING}`;
+  elGlider.style.transition = `${GLIDE_PROPERTY} ${SURVIVOR_GLIDE_CURVE}`;
   elGlider.style.translate = "";
   clearTransitionOnceGlided({
     elGlider,
     glide
   }).catch(() => {});
+}
+
+type TilePosition = Prettify<{
+  left: number;
+  top: number;
+}>;
+
+type PositionInParams = Prettify<{
+  elItem: HTMLElement;
+  elOrigin?: HTMLElement;
+}>;
+
+export function positionIn({ elItem, elOrigin }: PositionInParams) {
+  const itemRect = elItem.getBoundingClientRect();
+  const originRect = elOrigin?.getBoundingClientRect();
+  return {
+    left: itemRect.left - (originRect?.left ?? 0),
+    top: itemRect.top - (originRect?.top ?? 0)
+  };
+}
+
+type RecordPositionsParams = Prettify<{
+  elItems: HTMLElement[];
+  elOrigin?: HTMLElement;
+}>;
+
+// Where each video stands, in the viewport or relative to the origin element.
+export function recordPositions({ elItems, elOrigin }: RecordPositionsParams) {
+  const positions = new Map<string, TilePosition>();
+  for (const elItem of elItems) {
+    const videoId = videoIdFromElement(elItem);
+    if (videoId) {
+      positions.set(
+        videoId,
+        positionIn({
+          elItem,
+          elOrigin
+        })
+      );
+    }
+  }
+  return positions;
+}
+
+type PinAtPositionParams = Prettify<PositionInParams & { before: TilePosition }>;
+
+// Measured with any earlier glide cleared, so the offset is from the tile's resting place. Returns whether
+// the tile moved.
+export function pinAtPosition({ elItem, elOrigin, before }: PinAtPositionParams) {
+  elItem.style.transition = "none";
+  elItem.style.translate = "";
+  const after = positionIn({
+    elItem,
+    elOrigin
+  });
+  const isPinned = pinAtOffset({
+    elGlider: elItem,
+    deltaX: before.left - after.left,
+    deltaY: before.top - after.top
+  });
+  if (!isPinned) {
+    elItem.style.transition = "";
+  }
+
+  return isPinned;
+}
+
+type PinSurvivorsParams = Prettify<{
+  elItems: HTMLElement[];
+  elOrigin?: HTMLElement;
+  beforePositions: Map<string, TilePosition>;
+}>;
+
+// Every moved survivor slides from its old slot to its new one (Google-Meet reflow), including tiles that
+// wrap to another row - they glide diagonally rather than snapping or fading. Returns those to release.
+export function pinSurvivors({ elItems, elOrigin, beforePositions }: PinSurvivorsParams) {
+  return elItems.filter(elItem => {
+    const before = beforePositions.get(videoIdFromElement(elItem) ?? "");
+    return (
+      !!before &&
+      pinAtPosition({
+        elItem,
+        elOrigin,
+        before
+      })
+    );
+  });
+}
+
+// Raises each new tile above the pinned survivors it overlaps at the start of the glide.
+export function enterTiles(elItems: HTMLElement[]) {
+  for (const elItem of elItems) {
+    elItem.style.opacity = "";
+
+    if (!isInViewport(elItem)) {
+      continue;
+    }
+
+    elItem.style.zIndex = "1";
+    elItem.classList.add("ytaf-new");
+    elItem.addEventListener(
+      "animationend",
+      () => {
+        elItem.classList.remove("ytaf-new");
+        elItem.style.zIndex = "";
+      },
+      { once: true }
+    );
+  }
+}
+
+type WriteInFrameParams = Prettify<{
+  elTarget: PolymerElement;
+  contents: Prettify<InnerTubeRichGridItem>[];
+  onWritten?: () => void;
+}>;
+
+// Resolves in the microtask after the write, before the browser paints the rebound layout. Pinning there
+// rather than in the write's own task is what establishes the transition baseline on Firefox.
+export function writeInFrame({ elTarget, contents, onWritten }: WriteInFrameParams) {
+  return new Promise<void>(resolve =>
+    requestAnimationFrame(() => {
+      elTarget.set("data.contents", contents);
+      flushPolymerRender();
+      onWritten?.();
+      resolve();
+    })
+  );
+}
+
+export async function waitGlideFrames(bufferFrames: number) {
+  for (let iFrame = 0; iFrame < GLIDE_FRAMES + bufferFrames; iFrame++) {
+    await nextFrame();
+  }
 }
