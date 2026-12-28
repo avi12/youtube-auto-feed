@@ -14,7 +14,8 @@ import { createRemovalGhosts } from "./mirror-ghosts";
 import { alignOpenMenuToItsVideo } from "./mirror-open-menu";
 import { pruneUnsubscribedShelfVideos } from "./mirror-shelf-prune";
 import { mirrorSemiSubscribedShelfVideos } from "./mirror-shelf-semi-sub";
-import { awaitNewThumbnailsReady, repaintInsertedThumbnails } from "./mirror-thumbnails";
+import { awaitImagesReady, repaintInsertedThumbnails } from "./mirror-thumbnails";
+import { withoutUnsubscribedVideos } from "./mirror-unsubscribed";
 
 type MirrorFromApiParams = Prettify<{
   apiContents: Prettify<InnerTubeRichGridItem>[];
@@ -22,16 +23,44 @@ type MirrorFromApiParams = Prettify<{
   isInitialLoad: boolean;
 }>;
 
-export async function mirrorFromApi({ apiContents, hiddenVideoIds, isInitialLoad }: MirrorFromApiParams) {
+function readFeedGrid() {
   const elGrid = document.querySelector<PolymerElement>(GRID_SELECTOR);
   if (!elGrid || !isRichGridData(elGrid.data)) {
-    return;
+    return null;
   }
 
   const { contents: currentContents = [] } = elGrid.data;
-  if (currentContents.length === 0) {
+  return currentContents.length > 0
+    ? {
+        elGrid,
+        currentContents
+      }
+    : null;
+}
+
+// The feed on screen stands in for the response, so a channel the user just left is gone before any
+// request is made.
+export async function dropUnsubscribedVideos() {
+  const grid = readFeedGrid();
+  if (!grid) {
     return;
   }
+
+  pruneUnsubscribedShelfVideos(grid.currentContents).catch(() => {});
+  await writeGridContents({
+    ...grid,
+    composedContents: withoutUnsubscribedVideos(grid.currentContents),
+    isInitialLoad: false
+  });
+}
+
+export async function mirrorFromApi({ apiContents, hiddenVideoIds, isInitialLoad }: MirrorFromApiParams) {
+  const grid = readFeedGrid();
+  if (!grid) {
+    return;
+  }
+
+  const { elGrid, currentContents } = grid;
 
   // Removal spans every band (Latest plus rich shelves); the inline reflow below only handles Latest,
   // so reconcile the shelves here. Runs before the unchanged-inline early return so a video that lives
@@ -43,16 +72,38 @@ export async function mirrorFromApi({ apiContents, hiddenVideoIds, isInitialLoad
   });
   pruneUnsubscribedShelfVideos(apiContents).catch(() => {});
 
-  const previousInlineIds = collectInlineVideoIds(currentContents);
   // YouTube Semi-Subscribe hides these on purpose, so they skip the grace a briefly missing video gets.
   const composedContents = withoutHiddenVideos({
-    contents: composeNewContents({
-      apiContents,
-      currentContents
-    }),
+    contents: withoutUnsubscribedVideos(
+      composeNewContents({
+        apiContents,
+        currentContents
+      })
+    ),
     hiddenVideoIds
   });
+  await writeGridContents({
+    elGrid,
+    currentContents,
+    composedContents,
+    isInitialLoad
+  });
+}
 
+type WriteGridContentsParams = Prettify<{
+  elGrid: PolymerElement;
+  currentContents: Prettify<InnerTubeRichGridItem>[];
+  composedContents: Prettify<InnerTubeRichGridItem>[];
+  isInitialLoad: boolean;
+}>;
+
+async function writeGridContents({
+  elGrid,
+  currentContents,
+  composedContents,
+  isInitialLoad
+}: WriteGridContentsParams) {
+  const previousInlineIds = collectInlineVideoIds(currentContents);
   const { newlyInsertedIds, newThumbnailUrls } = collectNewlyInsertedTiles({
     newContents: composedContents,
     previousInlineIds
@@ -87,7 +138,7 @@ export async function mirrorFromApi({ apiContents, hiddenVideoIds, isInitialLoad
     elGrid.set("data.contents", newContents);
     alignOpenMenuToItsVideo();
   } else {
-    await awaitNewThumbnailsReady(newThumbnailUrls.values());
+    await awaitImagesReady(newThumbnailUrls.values());
     const removalGhosts = createRemovalGhosts(findRemovedViewportTiles(newContents));
     await setContentsWithFlip({
       elGrid,

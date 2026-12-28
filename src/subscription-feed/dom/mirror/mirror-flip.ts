@@ -15,7 +15,7 @@ import { animateNewEntrances, areInsertedTilesPresent, hideNewInsertedTiles } fr
 import { clearRemovalGhosts, dissolveRemovalGhosts } from "./mirror-ghosts";
 import { pinOpenMenuToItsVideo, releaseOpenMenu } from "./mirror-open-menu";
 import { pinSurvivorsToOldRects, releaseSurvivors } from "./mirror-survivors";
-import { repaintInlineThumbnails } from "./mirror-thumbnails";
+import { awaitImagesReady, repaintInlineThumbnails } from "./mirror-thumbnails";
 
 const MILLISECONDS_PER_FRAME = 16;
 const GLIDE_FRAME_BUFFER = 2;
@@ -34,10 +34,12 @@ export async function setContentsWithFlip({
   const imageCoverObserver = observeAndCoverBlankImages(elGrid);
 
   await nextFrame();
-  preCoverReflowImages({
-    newContents,
-    newlyInsertedIds
-  });
+  await awaitImagesReady(
+    preCoverReflowImages({
+      newContents,
+      newlyInsertedIds
+    })
+  );
   const oldRects = recordReflowZoneRects();
 
   await new Promise<void>(resolve =>

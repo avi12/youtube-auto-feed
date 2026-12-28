@@ -19,6 +19,7 @@ type PreCoverReflowImagesParams = Prettify<{
 export function preCoverReflowImages({ newContents, newlyInsertedIds }: PreCoverReflowImagesParams) {
   const futureItems = newContents.filter(item => !!item.richItemRenderer);
   const elItems = [...document.querySelectorAll<HTMLElement>(GRID_ITEM_SELECTOR)];
+  const coverUrls = new Set<string>();
   const coverableCount = Math.min(elItems.length, futureItems.length);
   for (const [i, elItem] of elItems.slice(0, coverableCount).entries()) {
     const futureItem = futureItems[i];
@@ -45,6 +46,7 @@ export function preCoverReflowImages({ newContents, newlyInsertedIds }: PreCover
     prepareCoverHost(elItem);
     const tileRect = elItem.getBoundingClientRect();
     if (elThumbnail && thumbnailUrl) {
+      coverUrls.add(thumbnailUrl);
       const thumbnailRadius = getComputedStyle(elThumbnail).borderRadius;
       addCoverOverlay({
         elItem,
@@ -56,6 +58,7 @@ export function preCoverReflowImages({ newContents, newlyInsertedIds }: PreCover
     }
 
     if (elAvatar && avatarUrl) {
+      coverUrls.add(avatarUrl);
       addCoverOverlay({
         elItem,
         url: avatarUrl,
@@ -65,4 +68,5 @@ export function preCoverReflowImages({ newContents, newlyInsertedIds }: PreCover
       });
     }
   }
+  return coverUrls;
 }

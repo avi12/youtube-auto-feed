@@ -1,3 +1,4 @@
+import type { SubscriptionChange } from "@/shared/messaging";
 import { type BandLayout, captureBandLayout } from "@/subscription-feed/dom/band/band-layout";
 import { readDomSnapshot } from "@/subscription-feed/dom/query/query";
 import type { InnerTubeRichGridItem } from "@/subscription-feed/types/innertube";
@@ -38,9 +39,9 @@ export interface MonitorState {
   pollingTimer: ReturnType<typeof setInterval> | null;
   pageLoadTime: number;
   metadataPollingTimer: ReturnType<typeof setInterval> | null;
-  cancelBroadcastListener: (() => void) | null;
   initialBandLayout: Prettify<BandLayout> | null;
   isSubscriptionFetchInProgress: boolean;
+  isSubscriptionChangePending: boolean;
   thumbnailContentHashes: Map<string, string>;
   lastThumbnailWatchTime: number;
 }
@@ -60,9 +61,9 @@ export function createMonitorState() {
     pollingTimer: null,
     pageLoadTime: 0,
     metadataPollingTimer: null,
-    cancelBroadcastListener: null,
     initialBandLayout: null,
     isSubscriptionFetchInProgress: false,
+    isSubscriptionChangePending: false,
     thumbnailContentHashes: new Map(),
     lastThumbnailWatchTime: 0
   };
@@ -80,7 +81,8 @@ export interface MonitorContext {
   stopVideoMonitoring: () => void;
   syncVideoPageMonitor: () => void;
   handleBrowseResponse: (response: unknown) => void;
-  handleSubscriptionChange: () => void;
+  handleSubscriptionChange: (change: SubscriptionChange) => void;
+  applySubscriptionChange: () => Promise<void>;
   clearPolling: () => void;
   restartPolling: () => void;
   handlePageFocus: () => void;

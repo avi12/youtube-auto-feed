@@ -13,28 +13,30 @@ const guideChannelEntrySchema = z.looseObject({
     .optional()
 });
 
+const guideItemSchema = z.looseObject({
+  guideEntryRenderer: guideChannelEntrySchema.optional(),
+  guideCollapsibleEntryRenderer: z
+    .looseObject({
+      expandableItems: z.array(z.looseObject({ guideEntryRenderer: guideChannelEntrySchema.optional() })).optional()
+    })
+    .optional()
+});
+
+const guideSectionItemSchema = z.looseObject({
+  guideCollapsibleSectionEntryRenderer: z
+    .looseObject({
+      headerEntry: z.looseObject({ guideEntryRenderer: guideChannelEntrySchema.optional() }).optional(),
+      sectionItems: z.array(guideItemSchema).optional()
+    })
+    .optional()
+});
+
 export const guideResponseSchema = z.looseObject({
   items: z
     .array(
       z.looseObject({
-        guideSubscriptionsSectionRenderer: z
-          .looseObject({
-            items: z
-              .array(
-                z.looseObject({
-                  guideEntryRenderer: guideChannelEntrySchema.optional(),
-                  guideCollapsibleEntryRenderer: z
-                    .looseObject({
-                      expandableItems: z
-                        .array(z.looseObject({ guideEntryRenderer: guideChannelEntrySchema.optional() }))
-                        .optional()
-                    })
-                    .optional()
-                })
-              )
-              .optional()
-          })
-          .optional()
+        guideSubscriptionsSectionRenderer: z.looseObject({ items: z.array(guideItemSchema).optional() }).optional(),
+        guideSectionRenderer: z.looseObject({ items: z.array(guideSectionItemSchema).optional() }).optional()
       })
     )
     .optional()

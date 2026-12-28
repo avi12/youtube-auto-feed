@@ -5,31 +5,35 @@ import { createGuard } from "./zod-guard";
 
 const CHANNEL_NAME = "ytaf";
 
-const ytafEnvelopeSchema = z.object({ type: z.literal("subscription-change") });
+const subscriptionChangeSchema = z.object({
+  type: z.literal("subscription-change"),
+  channelIds: z.array(z.string()),
+  isSubscribed: z.boolean()
+});
 
-type YtafEnvelope = z.infer<typeof ytafEnvelopeSchema>;
-type YtafMessage = YtafEnvelope["type"];
+type YtafMessage = z.infer<typeof subscriptionChangeSchema>;
+export type SubscriptionChange = Omit<YtafMessage, "type">;
 
-const isYtafEnvelope = createGuard(ytafEnvelopeSchema);
+const isYtafMessage = createGuard(subscriptionChangeSchema);
 
 type OnMessageParams = Prettify<{
-  type: YtafMessage;
-  handler: () => void;
+  type: YtafMessage["type"];
+  handler: (message: YtafMessage) => void;
 }>;
+// Reaches every YouTube tab, the sending one included: each side opens a channel of its own
 export const ytafChannel = {
-  sendMessage(type: YtafMessage) {
+  sendMessage(message: YtafMessage) {
     const channel = new BroadcastChannel(CHANNEL_NAME);
-    channel.postMessage({ type });
+    channel.postMessage(message);
     channel.close();
   },
   onMessage({ type, handler }: OnMessageParams) {
     const channel = new BroadcastChannel(CHANNEL_NAME);
     channel.onmessage = ({ data }) => {
-      const isMatchingEnvelope = isYtafEnvelope(data) && data.type === type;
-      if (isMatchingEnvelope) {
-        handler();
+      const isMatchingMessage = isYtafMessage(data) && data.type === type;
+      if (isMatchingMessage) {
+        handler(data);
       }
     };
-    return () => channel.close();
   }
 };

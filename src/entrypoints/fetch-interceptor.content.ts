@@ -2,6 +2,7 @@ import { isRequest } from "@/shared/dom-guards";
 import { feedMessenger } from "@/shared/feed-messaging";
 import { ytafChannel } from "@/shared/messaging";
 import { OWN_REQUEST_MARKER_HEADER } from "@/shared/own-request";
+import { readRequestText } from "@/shared/request-text";
 import { z } from "@/shared/zod";
 import { createGuard } from "@/shared/zod-guard";
 
@@ -16,10 +17,20 @@ declare global {
 const BROWSE_ENDPOINT = "/youtubei/v1/browse";
 const SEMI_SUB_CONTRACT_VERSION = 2;
 const SUBSCRIPTION_ENDPOINT = "/youtubei/v1/subscription/";
+const SUBSCRIBE_ENDPOINT = `${SUBSCRIPTION_ENDPOINT}subscribe`;
 const SUBSCRIPTIONS_BROWSE_ID = "FEsubscriptions";
 
-const requestBodySchema = z.string().catch("");
+const subscriptionRequestSchema = z.looseObject({ channelIds: z.array(z.string()) });
 const isOwnRequest = createGuard(z.looseObject({ [OWN_REQUEST_MARKER_HEADER]: z.string() }));
+
+function channelIdsFromRequest(requestText: string) {
+  try {
+    const parsed = subscriptionRequestSchema.safeParse(JSON.parse(requestText));
+    return parsed.success ? parsed.data.channelIds : [];
+  } catch {
+    return [];
+  }
+}
 
 export default defineContentScript({
   matches: ["https://www.youtube.com/*"],
@@ -32,26 +43,31 @@ export default defineContentScript({
 
     globalThis.fetch = async (input, init) => {
       const url = isRequest(input) ? input.url : String(input);
-      if (url.includes(BROWSE_ENDPOINT)) {
-        const { body, headers } = init ?? {};
-        const requestBody = requestBodySchema.parse(body);
-        const isSubscriptionsFeed = requestBody.includes(SUBSCRIPTIONS_BROWSE_ID) && !isOwnRequest(headers);
+      const isMirroredBrowse = url.includes(BROWSE_ENDPOINT) && !isOwnRequest(init?.headers);
+      if (isMirroredBrowse) {
+        const requestText = readRequestText(input, init).catch(() => "");
+        const response = await originalFetch(input, init);
+        const isSubscriptionsFeed = (await requestText).includes(SUBSCRIPTIONS_BROWSE_ID);
         if (isSubscriptionsFeed) {
-          const response = await originalFetch(input, init);
           response
             .clone()
             .json()
             .then(data => feedMessenger.sendMessage("browseResponse", data))
             .catch(() => {});
-          return response;
         }
+
+        return response;
       }
 
       if (url.includes(SUBSCRIPTION_ENDPOINT)) {
+        const requestText = readRequestText(input, init).catch(() => "");
         const response = await originalFetch(input, init);
         if (response.ok) {
-          feedMessenger.sendMessage("subscriptionChange").catch(() => {});
-          ytafChannel.sendMessage("subscription-change");
+          ytafChannel.sendMessage({
+            type: "subscription-change",
+            channelIds: channelIdsFromRequest(await requestText),
+            isSubscribed: url.includes(SUBSCRIBE_ENDPOINT)
+          });
         }
 
         return response;

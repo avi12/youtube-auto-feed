@@ -7,6 +7,7 @@ import { reflowBandIntoRuns, updateAbsenceCountsAndRetain } from "./mirror-band-
 import { collectInlineVideoIds, extractInlineBand, findAllInlineRuns, isReferenceEqualArray } from "./mirror-band-runs";
 import { BOUNDARY_TAIL_SIZE } from "./mirror-constants";
 import { longestCommonSubsequence } from "./mirror-lcs";
+import { isFromLeftChannel } from "./mirror-unsubscribed";
 
 export { collectInlineVideoIds, isReferenceEqualArray };
 
@@ -29,9 +30,16 @@ export function composeNewContents({ apiContents, currentContents }: ComposeNewC
   const apiItemById = new Map(apiBand.map(entry => [entry.videoId, entry.item]));
 
   const collaborativeIds = new Set(
-    currentBand.filter(entry => isCollaborativeRichItem(entry.item)).map(entry => entry.videoId)
+    currentBand
+      .filter(entry => isCollaborativeRichItem(entry.item) && !isFromLeftChannel(entry.item))
+      .map(entry => entry.videoId)
   );
-  const tailIds = new Set(currentBand.slice(-BOUNDARY_TAIL_SIZE).map(entry => entry.videoId));
+  const tailIds = new Set(
+    currentBand
+      .slice(-BOUNDARY_TAIL_SIZE)
+      .filter(entry => !isFromLeftChannel(entry.item))
+      .map(entry => entry.videoId)
+  );
   const retainedDroppedIds = updateAbsenceCountsAndRetain({
     currentBandIds,
     apiBandIds,

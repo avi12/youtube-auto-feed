@@ -16,17 +16,17 @@ function pathWithoutQuery(url: string) {
   return url.split("?")[0];
 }
 
-// On a slow connection a newly inserted tile would otherwise animate in blank because its thumbnail
-// is still downloading. Decode the thumbnails into the browser cache first (capped) so the entrance
-// plays over the real image and the cover overlay paints immediately.
-export async function awaitNewThumbnailsReady(thumbnailUrls: Iterable<string>) {
-  const urls = [...thumbnailUrls];
+// A picture painted before it is decoded shows as a blank first: a new tile's while it still downloads, any
+// tile's after the tab was hidden, when the browser lets go of decoded pictures. Decode them beforehand
+// (capped) so the animation plays over real images.
+export async function awaitImagesReady(imageUrls: Iterable<string>) {
+  const urls = [...imageUrls];
   if (urls.length === 0) {
     return;
   }
 
   let isReady = false;
-  const decodes = urls.map(decodeThumbnail);
+  const decodes = urls.map(decodeImage);
   Promise.all(decodes)
     .then(() => {
       isReady = true;
@@ -40,7 +40,7 @@ export async function awaitNewThumbnailsReady(thumbnailUrls: Iterable<string>) {
   }
 }
 
-function decodeThumbnail(url: string) {
+function decodeImage(url: string) {
   const img = new Image();
   img.src = url;
   return img.decode().catch(() => {});

@@ -26,6 +26,8 @@ export function createBaselineHandlers({ state, getContext }: HandlerDeps) {
         trimmedVideoIds: await normalizeCollapsedShelfRows()
       });
     }
+
+    await getContext().applySubscriptionChange();
   }
 
   function initializePage() {

@@ -1,4 +1,3 @@
-import { ytafChannel } from "@/shared/messaging";
 import { cleanOrphanedGridItems } from "@/subscription-feed/dom/cleanup/orphan-cleanup";
 import { resetLazyUpdates } from "@/subscription-feed/dom/lazy/lazy-update";
 import { isOnSubscriptionsPage, isOnVideoPage } from "@/subscription-feed/utils/subscriptions-page";
@@ -8,10 +7,6 @@ import { type HandlerDeps, METADATA_POLL_INTERVAL_MS, ORPHAN_CLEANUP_INTERVAL_MS
 export function createLifecycleHandlers({ state, getContext }: HandlerDeps) {
   function startMonitoring() {
     document.addEventListener("visibilitychange", getContext().handlePageFocus);
-    state.cancelBroadcastListener = ytafChannel.onMessage({
-      type: "subscription-change",
-      handler: getContext().handleSubscriptionChange
-    });
     getContext().restartPolling();
     state.metadataPollingTimer = setInterval(() => {
       getContext()
@@ -34,8 +29,6 @@ export function createLifecycleHandlers({ state, getContext }: HandlerDeps) {
     state.monitorMode = null;
     resetLazyUpdates();
     document.removeEventListener("visibilitychange", getContext().handlePageFocus);
-    state.cancelBroadcastListener?.();
-    state.cancelBroadcastListener = null;
 
     getContext().clearPolling();
 

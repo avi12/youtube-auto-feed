@@ -6,7 +6,7 @@
 
 import { InnerTubeEndpoint, postInnerTube } from "./innertube-request";
 
-const SUBSCRIPTIONS_BROWSE_ID = "FEsubscriptions";
+export const SUBSCRIPTIONS_BROWSE_ID = "FEsubscriptions";
 
 export async function fetchSubscriptionsBrowse() {
   return postInnerTube({

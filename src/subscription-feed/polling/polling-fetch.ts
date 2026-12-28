@@ -1,11 +1,14 @@
+import type { SubscriptionChange } from "@/shared/messaging";
 import { applyGenericMetadataUpdates, detectAndApplyMetadataChanges } from "@/subscription-feed/diff";
+import { cleanOrphanedGridItems } from "@/subscription-feed/dom/cleanup/orphan-cleanup";
+import { dropUnsubscribedVideos } from "@/subscription-feed/dom/mirror/mirror";
 import {
   reconcileVisibleThumbnails,
   THUMBNAIL_WATCH_INTERVAL_MS
 } from "@/subscription-feed/dom/update/thumbnail-content-watch";
 import { isOnSubscriptionsPage } from "@/subscription-feed/utils/subscriptions-page";
 import { fetchInitialVideos, fetchPageVideos } from "@/subscription-feed/youtube-api/fetch";
-import { invalidateSubscriptionCache } from "@/subscription-feed/youtube-api/subscribed-channels";
+import { recordSubscriptionChange } from "@/subscription-feed/youtube-api/subscribed-channels";
 
 import { type HandlerDeps, preloadSnapshotThumbnails } from "./polling-state";
 
@@ -99,20 +102,50 @@ export function createFetchHandlers({ state, getContext }: HandlerDeps) {
     await reconcileVisibleThumbnails({ contentHashes: state.thumbnailContentHashes }).catch(() => {});
   }
 
-  function handleSubscriptionChange() {
-    invalidateSubscriptionCache();
+  async function dropUnsubscribedFromFeed() {
+    if (state.isApplyingChanges) {
+      return;
+    }
+
+    state.isApplyingChanges = true;
+    try {
+      await dropUnsubscribedVideos();
+      cleanOrphanedGridItems();
+    } finally {
+      state.isApplyingChanges = false;
+    }
+  }
+
+  // The left channel's videos go at once from what is already known; the fetch then brings the feed YouTube
+  // now serves. While the feed is not on screen the change stays pending, so the user sees the videos leave.
+  async function applySubscriptionChange() {
+    const isFeedReady = isOnSubscriptionsPage() && state.isDomReady && state.isEnabled;
+    const isApplicable = state.isSubscriptionChangePending && isFeedReady && !document.hidden;
+    if (!isApplicable) {
+      return;
+    }
+
+    state.isSubscriptionChangePending = false;
     state.isSubscriptionFetchInProgress = true;
-    fetchFreshVideos()
-      .finally(() => {
-        state.isSubscriptionFetchInProgress = false;
-      })
-      .catch(() => {});
+    try {
+      await dropUnsubscribedFromFeed();
+      await fetchFreshVideos();
+    } finally {
+      state.isSubscriptionFetchInProgress = false;
+    }
+  }
+
+  function handleSubscriptionChange(change: SubscriptionChange) {
+    recordSubscriptionChange(change);
+    state.isSubscriptionChangePending = true;
+    applySubscriptionChange().catch(() => {});
   }
 
   return {
     fetchFreshVideos,
     fetchAndApplyMetadataUpdates,
     fetchAndApplyGenericMetadata,
-    handleSubscriptionChange
+    handleSubscriptionChange,
+    applySubscriptionChange
   };
 }

@@ -10,61 +10,121 @@
 // alternative: it truncates past ~100 subscriptions, while the guide list is complete.
 //
 // The set only changes when the user subscribes or unsubscribes, which the monitor already watches
-// for, so it is held for a long trust window and dropped on that signal. A failed call backs off
+// for, so it is held for a long trust window. A new subscription drops it; a channel the user leaves is
+// taken out of it on the spot and remembered as left for as long as the set is trusted, since YouTube may
+// go on listing that channel for a while. A failed call backs off
 // rather than retrying every poll, and callers treat a missing set as "keep everything".
 
+import type { SubscriptionChange } from "@/shared/messaging";
 import type { InnerTubeGuideResponse } from "@/subscription-feed/types/innertube";
+import type { Prettify } from "@/subscription-feed/types/prettify";
 
 import { channelHandleFromUrl } from "./channel-handle";
 import { isInnerTubeGuideResponse } from "./guards";
+import { SUBSCRIPTIONS_BROWSE_ID } from "./innertube-browse";
 import { InnerTubeEndpoint, postInnerTube } from "./innertube-request";
 
 const SUBSCRIPTIONS_TRUST_MS = 30 * 60 * 1000;
 const FAILED_FETCH_BACKOFF_MS = 5 * 60 * 1000;
 
-export interface SubscribedChannels {
-  channelIds: Set<string>;
-  handles: Set<string>;
-}
+/** Every followed channel's id, with its handle when the guide gives one */
+export type SubscribedChannels = Map<string, string | null>;
+
+type GuideResponseItem = NonNullable<InnerTubeGuideResponse["items"]>[number];
 
 let cachedChannels: SubscribedChannels | null = null;
 let cachedUntil = 0;
 let retryAfter = 0;
 let pendingFetch: Promise<SubscribedChannels | null> | null = null;
+const leftUntilByChannelId = new Map<string, number>();
 
-export function invalidateSubscriptionCache() {
+function invalidateSubscriptionCache() {
   cachedChannels = null;
   cachedUntil = 0;
   retryAfter = 0;
 }
 
+export function isLeftChannel(channelId: string) {
+  return (leftUntilByChannelId.get(channelId) ?? 0) > Date.now();
+}
+
+export function isAnyChannelLeft() {
+  return [...leftUntilByChannelId.keys()].some(isLeftChannel);
+}
+
+// A video of several channels counts only once the others are known not to be followed either
+export function isEveryChannelLeft(channelIds: string[]) {
+  const otherChannelIds = channelIds.filter(channelId => !isLeftChannel(channelId));
+  if (otherChannelIds.length === channelIds.length) {
+    return false;
+  }
+
+  return (
+    otherChannelIds.length === 0 ||
+    (!!cachedChannels &&
+      !isAnyChannelSubscribed({
+        subscribed: cachedChannels,
+        channelIds: otherChannelIds
+      }))
+  );
+}
+
+type IsAnyChannelSubscribedParams = Prettify<{
+  subscribed: SubscribedChannels;
+  channelIds: string[];
+}>;
+
+export function isAnyChannelSubscribed({ subscribed, channelIds }: IsAnyChannelSubscribedParams) {
+  return channelIds.some(channelId => subscribed.has(channelId));
+}
+
+export function recordSubscriptionChange({ channelIds, isSubscribed }: SubscriptionChange) {
+  const isChannelUnknown = channelIds.length === 0;
+  if (isSubscribed || isChannelUnknown) {
+    invalidateSubscriptionCache();
+  }
+
+  for (const channelId of channelIds) {
+    if (isSubscribed) {
+      leftUntilByChannelId.delete(channelId);
+      continue;
+    }
+
+    leftUntilByChannelId.set(channelId, Date.now() + SUBSCRIPTIONS_TRUST_MS);
+    cachedChannels?.delete(channelId);
+  }
+}
+
+function subscriptionItems({ guideSubscriptionsSectionRenderer, guideSectionRenderer }: GuideResponseItem) {
+  const collapsibleSection = guideSectionRenderer?.items?.find(
+    ({ guideCollapsibleSectionEntryRenderer: section }) =>
+      section?.headerEntry?.guideEntryRenderer?.navigationEndpoint?.browseEndpoint?.browseId === SUBSCRIPTIONS_BROWSE_ID
+  );
+  return (
+    guideSubscriptionsSectionRenderer?.items ??
+    collapsibleSection?.guideCollapsibleSectionEntryRenderer?.sectionItems ??
+    []
+  );
+}
+
 function channelEntries(response: InnerTubeGuideResponse) {
-  const sectionItem = response.items?.find(item => item.guideSubscriptionsSectionRenderer);
-  const subscriptionsSection = sectionItem?.guideSubscriptionsSectionRenderer;
-  return (subscriptionsSection?.items ?? []).flatMap(item => [
-    item.guideEntryRenderer,
-    ...(item.guideCollapsibleEntryRenderer?.expandableItems ?? []).map(expandable => expandable.guideEntryRenderer)
-  ]);
+  return (response.items ?? [])
+    .flatMap(subscriptionItems)
+    .flatMap(item => [
+      item.guideEntryRenderer,
+      ...(item.guideCollapsibleEntryRenderer?.expandableItems ?? []).map(expandable => expandable.guideEntryRenderer)
+    ]);
 }
 
 function toSubscribedChannels(response: InnerTubeGuideResponse) {
-  const channelIds = new Set<string>();
-  const handles = new Set<string>();
+  const channels: SubscribedChannels = new Map();
   for (const entry of channelEntries(response)) {
     const { browseId, canonicalBaseUrl } = entry?.navigationEndpoint?.browseEndpoint ?? {};
-    if (browseId) {
-      channelIds.add(browseId);
-    }
-
-    const handle = channelHandleFromUrl(canonicalBaseUrl);
-    if (handle) {
-      handles.add(handle);
+    if (browseId && !isLeftChannel(browseId)) {
+      channels.set(browseId, channelHandleFromUrl(canonicalBaseUrl));
     }
   }
-  return {
-    channelIds,
-    handles
-  };
+  return channels;
 }
 
 async function fetchGuideChannels() {
@@ -74,7 +134,7 @@ async function fetchGuideChannels() {
   }
 
   const channels = toSubscribedChannels(response);
-  return channels.channelIds.size > 0 ? channels : null;
+  return channels.size > 0 ? channels : null;
 }
 
 async function refreshSubscribedChannels() {

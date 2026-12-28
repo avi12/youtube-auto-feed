@@ -10,13 +10,16 @@ import type { Prettify } from "@/subscription-feed/types/prettify";
 import { isRichShelfData } from "@/subscription-feed/youtube-api/guards";
 import { fetchVideoChannel } from "@/subscription-feed/youtube-api/oembed";
 import {
+  isAnyChannelSubscribed,
   resolveSubscribedChannels,
   type SubscribedChannels
 } from "@/subscription-feed/youtube-api/subscribed-channels";
 
+import { extractInlineBand } from "./mirror-band-runs";
 import { usableShelves } from "./mirror-elements";
 import { alignOpenMenuToItsVideo } from "./mirror-open-menu";
 import { animateShelfWrite } from "./mirror-shelf-write";
+import { withoutUnsubscribedVideos } from "./mirror-unsubscribed";
 
 // Rich shelves (Most relevant, Shorts) keep their own video copies, so unsubscribing from a channel or a
 // video being deleted has to be reconciled here - the inline reflow only touches the Latest band, which
@@ -160,10 +163,35 @@ async function isRemovable({ video, subscribed, budget }: IsRemovableParams) {
   }
 
   if (video.lockupChannelIds.length > 0) {
-    return !video.lockupChannelIds.some(channelId => subscribed.channelIds.has(channelId));
+    return !isAnyChannelSubscribed({
+      subscribed,
+      channelIds: video.lockupChannelIds
+    });
   }
 
-  return !!resolved?.handle && !subscribed.handles.has(resolved.handle);
+  return !!resolved?.handle && ![...subscribed.values()].includes(resolved.handle);
+}
+
+// Latest lists followed channels only, so a channel there that the set lacks means the guide was not read
+// whole - YouTube has moved its subscriptions around before - and nothing may be removed on its word.
+type IsSubscribedSetCompleteParams = Prettify<{
+  apiContents: Prettify<InnerTubeRichGridItem>[];
+  subscribed: SubscribedChannels;
+}>;
+
+function isSubscribedSetComplete({ apiContents, subscribed }: IsSubscribedSetCompleteParams) {
+  const latestItems = extractInlineBand(withoutUnsubscribedVideos(apiContents)).map(entry => entry.item);
+  return latestItems.every(item => {
+    const channelIds = channelIdsFromRichItem(item);
+    const isJudgeable = channelIds.length > 0 && !isSemiSubscribedRichItem(item);
+    return (
+      !isJudgeable ||
+      isAnyChannelSubscribed({
+        subscribed,
+        channelIds
+      })
+    );
+  });
 }
 
 function applyShelfRemovals(removableVideoIds: Set<string>) {
@@ -236,7 +264,13 @@ export async function pruneUnsubscribedShelfVideos(apiContents: Prettify<InnerTu
     }))
   );
   const removableVideoIds = new Set(verdicts.filter(verdict => verdict.isRemovable).map(verdict => verdict.videoId));
-  if (removableVideoIds.size === 0) {
+  const isRemovalTrusted =
+    removableVideoIds.size > 0 &&
+    isSubscribedSetComplete({
+      apiContents,
+      subscribed
+    });
+  if (!isRemovalTrusted) {
     return;
   }
 

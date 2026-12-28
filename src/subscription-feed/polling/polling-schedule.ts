@@ -43,6 +43,15 @@ export function createScheduleHandlers({ state, getContext }: HandlerDeps) {
       return;
     }
 
+    if (state.isSubscriptionChangePending) {
+      clearPolling();
+      getContext()
+        .applySubscriptionChange()
+        .finally(() => restartPolling())
+        .catch(() => {});
+      return;
+    }
+
     const isWithinInitialDelay = Date.now() - state.pageLoadTime < INITIAL_POLL_DELAY_MS;
     if (isWithinInitialDelay) {
       restartPolling();
