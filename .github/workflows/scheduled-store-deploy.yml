@@ -1,0 +1,80 @@
+# Publishes the GitHub release named by the SCHEDULED_RELEASE_TAG repository variable to the Chrome, Firefox and Opera
+# stores at the scheduled time, using the zips attached to the release (firefox-source included), then disables itself so
+# the yearly cron never fires twice. SCHEDULED_CHANGELOG holds the store changelog. Store credentials are the repository
+# secrets CHROME_ENV, FIREFOX_ENV and OPERA_ENV, each holding that store's web-ext-deploy .env file. For the next
+# scheduled release: set both variables, update the cron, and run `gh workflow enable "Scheduled store deploy"`.
+name: Scheduled store deploy
+
+on:
+  schedule:
+    # 1 January, 08:00 UTC (10:00 in Israel)
+    - cron: "0 8 1 1 *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (defaults to the SCHEDULED_RELEASE_TAG variable)
+        required: false
+      dry_run:
+        description: Only validate the packages and credentials
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: scheduled-store-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || vars.SCHEDULED_RELEASE_TAG }}
+      CHANGELOG: ${{ vars.SCHEDULED_CHANGELOG }}
+      GH_TOKEN: ${{ github.token }}
+      DRY_RUN_FLAG: ${{ inputs.dry_run && '--dry-run' || '' }}
+    steps:
+      - name: Require a release tag
+        run: test -n "$RELEASE_TAG" || { echo "::error::No release tag scheduled"; exit 1; }
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Download the release's packages
+        run: |
+          gh release download "$RELEASE_TAG" --dir .output --pattern "*.zip"
+          ls -la .output
+
+      - name: Write the store credentials
+        env:
+          CHROME_ENV: ${{ secrets.CHROME_ENV }}
+          FIREFOX_ENV: ${{ secrets.FIREFOX_ENV }}
+          OPERA_ENV: ${{ secrets.OPERA_ENV }}
+        run: |
+          printf '%s\n' "$CHROME_ENV" > chrome.env
+          printf '%s\n' "$FIREFOX_ENV" > firefox.env
+          printf '%s\n' "$OPERA_ENV" > opera.env
+
+      # One store per step, so a store that refuses (an expired Opera session, say) does not stop the others
+      - name: Publish to the Chrome Web Store
+        if: ${{ !cancelled() }}
+        run: bunx web-ext-deploy@1.1.4 env --publish-only chrome $DRY_RUN_FLAG
+
+      - name: Publish to Firefox Add-ons
+        if: ${{ !cancelled() }}
+        run: bunx web-ext-deploy@1.1.4 env --publish-only firefox --firefox-changelog "$CHANGELOG" $DRY_RUN_FLAG
+
+      - name: Publish to Opera Add-ons
+        if: ${{ !cancelled() }}
+        run: bunx web-ext-deploy@1.1.4 env --publish-only opera --opera-changelog "$CHANGELOG" $DRY_RUN_FLAG
+
+      - name: Disable this schedule after a full deploy
+        if: ${{ github.event_name == 'schedule' && success() }}
+        run: gh workflow disable "${{ github.workflow }}" --repo "${{ github.repository }}"
