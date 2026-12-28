@@ -1,4 +1,4 @@
-import { hasMetadataChange } from "@/subscription-feed/diff/metadata-diff";
+import { hasMetadataChange, withStickyWatchProgress } from "@/subscription-feed/diff/metadata-diff";
 import { isThumbnailChanged, isThumbnailUrlRotated } from "@/subscription-feed/dom/rich-item";
 import { isSwapHeldOffByHover } from "@/subscription-feed/dom/update/apply-targeted";
 import { applyWithDissolve } from "@/subscription-feed/dom/update/dissolve";
@@ -8,15 +8,13 @@ import {
   changingLockupTextElements,
   collectLockupTextElements
 } from "@/subscription-feed/dom/update/text-fields";
-import {
-  applyProgressBarUpdate,
-  crossfadeChangedThumbnail,
-  findThumbnailImg
-} from "@/subscription-feed/dom/update/thumbnail";
+import { crossfadeChangedThumbnail, findThumbnailImg } from "@/subscription-feed/dom/update/thumbnail";
+import { lockupWithWatchProgress } from "@/subscription-feed/dom/update/watch-progress";
 import type { LockupViewModel, RelatedChipData } from "@/subscription-feed/types/innertube";
 import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
+import { writeElementData } from "@/subscription-feed/utils/element-data";
 import { isPolymerElement } from "@/subscription-feed/utils/polymer";
 import { videoIdFromLockup, videoIdFromWatchHref } from "@/subscription-feed/utils/video-id";
 import { isLockupViewModel, isRelatedChipData, isRelatedSectionData } from "@/subscription-feed/youtube-api/guards";
@@ -146,16 +144,21 @@ async function applyRelatedTileUpdate({ elLockup, lockup, previous, fresh, incom
       });
       mutateLockupViewModelInPlace({
         existing: lockup,
-        incoming,
+        incoming: lockupWithWatchProgress({
+          lockup: incoming,
+          percent: fresh.watchProgressPercent
+        }),
         preserveContentImage: !isThumbnailSwapping
       });
     }
   });
 
   if (previous.watchProgressPercent !== fresh.watchProgressPercent) {
-    applyProgressBarUpdate({
-      elLockup,
-      percent: fresh.watchProgressPercent
+    writeElementData({
+      element: elLockup,
+      data: {
+        ...lockup
+      }
     });
   }
 }
@@ -165,9 +168,9 @@ async function applyRelatedTileUpdate({ elLockup, lockup, previous, fresh, incom
 export async function applyRelatedUpdates(freshSnapshots: Prettify<VideoSnapshot>[]) {
   const tiles = readRelatedTiles();
   const updates: Promise<void>[] = [];
-  for (const fresh of freshSnapshots) {
-    const tile = tiles.get(fresh.videoId);
-    const incoming = isLockupViewModel(fresh.rawRenderer) ? fresh.rawRenderer : null;
+  for (const rawFresh of freshSnapshots) {
+    const tile = tiles.get(rawFresh.videoId);
+    const incoming = isLockupViewModel(rawFresh.rawRenderer) ? rawFresh.rawRenderer : null;
     const previous = tile
       ? parseLockupViewModel({
           lockup: tile.lockup,
@@ -175,6 +178,10 @@ export async function applyRelatedUpdates(freshSnapshots: Prettify<VideoSnapshot
           bandIndex: 0
         })
       : null;
+    const fresh = withStickyWatchProgress({
+      fresh: rawFresh,
+      previous: previous ?? undefined
+    });
     const isUpdatable =
       !!tile &&
       !!incoming &&
