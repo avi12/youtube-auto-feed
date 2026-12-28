@@ -5,12 +5,11 @@ import { mutateLockupMetadata } from "./lockup-model";
 import { rebuildPolymerRenderer } from "./polymer-rebuild";
 import type { changingLockupTextElements, collectLockupTextElements } from "./text-fields";
 import { applyLockupTextChanges } from "./text-fields";
-import { applyProgressBarUpdate } from "./thumbnail";
+import { repaintTileLockup } from "./watch-progress";
 
 interface AnimatedLockupChangesParams {
   videoId: string;
   elItem: HTMLElement;
-  elLockup: HTMLElement;
   freshRawRenderer: VideoSnapshot["rawRenderer"];
   freshLockup: Parameters<typeof mutateLockupMetadata>[0]["incoming"] | null;
   refs: ReturnType<typeof collectLockupTextElements>;
@@ -23,7 +22,6 @@ interface AnimatedLockupChangesParams {
 export function applyAnimatedLockupChanges({
   videoId,
   elItem,
-  elLockup,
   freshRawRenderer,
   freshLockup,
   refs,
@@ -51,10 +49,7 @@ export function applyAnimatedLockupChanges({
       }
 
       if (isWatchProgressChanged) {
-        isProgressBarDirty = !applyProgressBarUpdate({
-          elLockup,
-          percent: fresh.watchProgressPercent
-        });
+        isProgressBarDirty = !repaintTileLockup(elItem);
       }
     }
   });

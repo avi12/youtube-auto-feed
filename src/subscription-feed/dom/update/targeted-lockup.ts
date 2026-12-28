@@ -8,6 +8,7 @@ import { applyStaticLockupChanges } from "./targeted-lockup-static";
 import type { TargetedUpdateParams } from "./targeted-types";
 import { changingLockupTextElements, collectLockupTextElements, isLockupMetadataShapeMatching } from "./text-fields";
 import { crossfadeChangedThumbnail, findThumbnailImg } from "./thumbnail";
+import { lockupWithWatchProgress } from "./watch-progress";
 
 type ApplyTargetedLockupUpdateParams = Prettify<
   TargetedUpdateParams & {
@@ -43,7 +44,12 @@ export async function applyTargetedLockupUpdate({
   });
 
   const { rawRenderer: freshRawRenderer, thumbnailUrl, watchProgressPercent } = fresh;
-  const freshLockup = isLockupViewModel(freshRawRenderer) ? freshRawRenderer : null;
+  const freshLockup = isLockupViewModel(freshRawRenderer)
+    ? lockupWithWatchProgress({
+        lockup: freshRawRenderer,
+        percent: watchProgressPercent
+      })
+    : null;
   const newUrl = freshLockup?.contentImage?.thumbnailViewModel?.image?.sources?.at(-1)?.url ?? thumbnailUrl;
   const isThumbnailUrlDifferent = isThumbnailChanged({
     previousUrl: previous.thumbnailUrl,
@@ -83,10 +89,8 @@ export async function applyTargetedLockupUpdate({
     applyStaticLockupChanges({
       videoId,
       elItem,
-      elLockup,
       freshRawRenderer,
       freshLockup,
-      watchProgressPercent,
       isWatchProgressChanged
     });
     return;
@@ -95,7 +99,6 @@ export async function applyTargetedLockupUpdate({
   applyAnimatedLockupChanges({
     videoId,
     elItem,
-    elLockup,
     freshRawRenderer,
     freshLockup,
     refs,

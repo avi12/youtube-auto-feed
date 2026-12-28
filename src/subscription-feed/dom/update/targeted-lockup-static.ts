@@ -2,25 +2,21 @@ import type { VideoSnapshot } from "@/subscription-feed/types/video";
 
 import { mutateLockupMetadata } from "./lockup-model";
 import { rebuildPolymerRenderer } from "./polymer-rebuild";
-import { applyProgressBarUpdate } from "./thumbnail";
+import { repaintTileLockup } from "./watch-progress";
 
 interface StaticLockupChangesParams {
   videoId: string;
   elItem: HTMLElement;
-  elLockup: HTMLElement;
   freshRawRenderer: VideoSnapshot["rawRenderer"];
   freshLockup: Parameters<typeof mutateLockupMetadata>[0]["incoming"] | null;
-  watchProgressPercent: VideoSnapshot["watchProgressPercent"];
   isWatchProgressChanged: boolean;
 }
 
 export function applyStaticLockupChanges({
   videoId,
   elItem,
-  elLockup,
   freshRawRenderer,
   freshLockup,
-  watchProgressPercent,
   isWatchProgressChanged
 }: StaticLockupChangesParams) {
   if (freshLockup) {
@@ -36,11 +32,7 @@ export function applyStaticLockupChanges({
     return;
   }
 
-  const isProgressBarUpdated = applyProgressBarUpdate({
-    elLockup,
-    percent: watchProgressPercent
-  });
-  if (!isProgressBarUpdated) {
+  if (!repaintTileLockup(elItem)) {
     rebuildPolymerRenderer({
       videoId,
       elItem,
