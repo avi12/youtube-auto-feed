@@ -236,15 +236,13 @@ await evaluate(
 results.staleAnchorBeforeResize = await evaluate(
   `(() => { ${HELPERS} return openDropdown().positionTarget.isConnected; })()`
 );
+const { anchorVideo: videoBeforeResize } = await verdict();
 await setWidth(RESIZED_WIDTH);
 await sleep(RESIZE_SETTLE_MS);
-results.staleAnchorResize = await evaluate(
-  `(() => { ${HELPERS}
-  const d = openDropdown();
-  const tile = tiles()[1];
-  return { menu: rectOf(d), btn: rectOf(tile.querySelector('button')) };
-})()`
-);
+results.staleAnchorResize = {
+  videoBeforeResize,
+  ...(await verdict())
+};
 
 await closeMenus();
 await send({ method: "Emulation.clearDeviceMetricsOverride" });
