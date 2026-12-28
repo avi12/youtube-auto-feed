@@ -221,7 +221,16 @@ function handleResize() {
 
 export function startOpenMenuTracking() {
   document.addEventListener("iron-overlay-opened", recordOpenedMenu, true);
-  addEventListener("resize", handleResize);
+  // YouTube changes the number of columns a moment after the window resized, which resizes the tile once more
+  const tileObserver = new ResizeObserver(handleResize);
+  addEventListener("resize", () => {
+    handleResize();
+    tileObserver.disconnect();
+
+    if (openMenu) {
+      tileObserver.observe(openMenu.elItem);
+    }
+  });
 }
 
 // Stands the menu back where it was, so it glides along with its tile on release; a tile that jumps (one
