@@ -14,13 +14,13 @@ import { findThumbnailImg } from "./thumbnail-locate";
 // not video id: one video can appear in two bands at once (inline Latest plus a shelf) with two
 // differently-sized thumbnail URLs, and a video-id key would make those tiles overwrite each other's
 // hash every tick and dissolve forever on a picture that never changed. The fetch rides the
-// browser's own image cache (the thumbnail is `max-age=300`): within that window it is a free cache
-// hit, and once it lapses YouTube naturally serves its current variant and the byte hash diverges.
+// browser's own image cache (the thumbnail is `max-age=300`), which has lapsed by the next interval,
+// so YouTube serves its current variant and the byte hash diverges if the picture changed.
 // The painted <img> already holds that exact URL, so the fresh variant is dissolved from the bytes
 // just fetched (a one-shot object URL) rather than re-requesting the same URL, which would not reload.
 // The <img> is then repointed back at its cached URL so it never lingers on the revoked blob.
 
-export const THUMBNAIL_WATCH_INTERVAL_MS = 60 * 1000;
+export const THUMBNAIL_WATCH_INTERVAL_MS = 10 * 60 * 1000;
 
 type SwapToBytesParams = Prettify<{
   elImg: HTMLImageElement;
