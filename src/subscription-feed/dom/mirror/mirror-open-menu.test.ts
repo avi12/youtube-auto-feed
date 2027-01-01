@@ -101,7 +101,7 @@ vi.stubGlobal("ResizeObserver", class {});
 vi.stubGlobal("CSS", { escape: (text: string) => text });
 
 const { pinOpenMenuToItsVideo, releaseOpenMenu, startOpenMenuTracking } = await import("./mirror-open-menu");
-startOpenMenuTracking();
+startOpenMenuTracking(new AbortController().signal);
 
 function openMenuOf({ elButton }: ReturnType<typeof createTile>) {
   elDropdown.positionTarget = elButton;

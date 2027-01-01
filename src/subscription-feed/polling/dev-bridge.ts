@@ -41,8 +41,6 @@ function inspectVideo(videoId: string) {
   };
 }
 
-const { signal: bridgeSignal } = new AbortController();
-
 async function refreshFeedNow() {
   const session = feedSession.get();
   if (session?.isReady.get()) {
@@ -53,17 +51,17 @@ async function refreshFeedNow() {
   }
 }
 
-function createDevBridge() {
+function createDevBridge(signal: AbortSignal) {
   return {
     pausePolling: () => isPollingPaused.set(true),
     resumePolling: () => isPollingPaused.set(false),
     fetchFreshVideos: refreshFeedNow,
-    metadataPoll: () => refreshOtherPage(bridgeSignal),
-    videoPagePoll: () => pollVideoPage(bridgeSignal),
+    metadataPoll: () => refreshOtherPage(signal),
+    videoPagePoll: () => pollVideoPage(signal),
     watchThumbnails: () =>
       reconcileVisibleThumbnails({
         contentHashes: thumbnailContentHashes,
-        signal: bridgeSignal
+        signal
       }),
     snapshot: (videoId: string) => feedSession.get()?.snapshots.get(videoId),
     inspect: inspectVideo,
@@ -83,12 +81,12 @@ function createDevBridge() {
     absenceCountByVideoId,
     badgeExpiryByVideoId,
     seenVideoIds,
-    blankReport: startBlankThumbnailDetector()
+    blankReport: startBlankThumbnailDetector(signal)
   };
 }
 
-export function installDevBridge() {
+export function installDevBridge(signal: AbortSignal) {
   if (IS_DEV_BUILD) {
-    globalThis.__ytafDebug = createDevBridge();
+    globalThis.__ytafDebug = createDevBridge(signal);
   }
 }

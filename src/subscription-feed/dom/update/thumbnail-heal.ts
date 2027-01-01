@@ -106,9 +106,13 @@ function redirectKnownDeadThumbnail(elImg: HTMLImageElement) {
   }
 }
 
-export function startThumbnailHealer() {
-  document.addEventListener("error", healUnservedThumbnail, true);
-  document.addEventListener("load", healUnservedThumbnail, true);
+export function startThumbnailHealer(signal: AbortSignal) {
+  for (const eventName of ["error", "load"]) {
+    document.addEventListener(eventName, healUnservedThumbnail, {
+      capture: true,
+      signal
+    });
+  }
 
   const observer = new MutationObserver(records => {
     for (const { target } of records) {
@@ -121,4 +125,5 @@ export function startThumbnailHealer() {
     attributeFilter: ["src"],
     subtree: true
   });
+  signal.addEventListener("abort", () => observer.disconnect(), { once: true });
 }

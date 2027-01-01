@@ -97,7 +97,7 @@ flowchart TD
     announced --> queue
 ```
 
-Four rules keep it free of races:
+Five rules keep it free of races:
 
 - **Work dies with the state that started it.** Each effect run gets an `AbortSignal`, aborted before
   the next run starts. Requests carry it, and code checks it after every wait, so an answer that
@@ -108,6 +108,9 @@ Four rules keep it free of races:
   before a task is queued, never inside it, and a task never waits for another task.
 - **The newest answer wins.** Feed requests take a ticket, and an answer older than one already taken is
   dropped. A poller never starts a turn before the last one ended.
+- **One copy owns the page.** Updating the extension cuts its content scripts off, but page-world code runs on. A
+  script that starts takes the page over (`shared/page-ownership.ts`), which aborts everything the copy before
+  it started: its monitors, listeners and observers, and the work it had in flight.
 - **State belongs to its visit.** What the feed is known to show lives in the visit's session, so leftover
   work can only touch a session nobody reads any more.
 

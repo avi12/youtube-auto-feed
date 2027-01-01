@@ -42,7 +42,7 @@ export function beginVisit() {
   visit.set(arrive());
 }
 
-export function trackVisits() {
-  document.addEventListener("yt-navigate-finish", beginVisit);
-  document.addEventListener("visibilitychange", () => isTabVisible.set(!document.hidden));
+export function trackVisits(signal: AbortSignal) {
+  document.addEventListener("yt-navigate-finish", beginVisit, { signal });
+  document.addEventListener("visibilitychange", () => isTabVisible.set(!document.hidden), { signal });
 }

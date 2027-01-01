@@ -1,3 +1,4 @@
+import { startPoller } from "@/shared/reactivity/poller";
 import { isInViewport } from "@/subscription-feed/dom/animations";
 import { contentFromTile, thumbnailUrlFromContent } from "@/subscription-feed/dom/rich-item";
 import { GRID_ITEM_SELECTOR } from "@/subscription-feed/dom/selectors";
@@ -101,7 +102,14 @@ function scanForBlankThumbnails() {
   }
 }
 
-export function startBlankThumbnailDetector() {
-  setInterval(scanForBlankThumbnails, BLANK_SCAN_INTERVAL_MS);
+export function startBlankThumbnailDetector(signal: AbortSignal) {
+  startPoller({
+    intervalMs: BLANK_SCAN_INTERVAL_MS,
+    firstDelayMs: BLANK_SCAN_INTERVAL_MS,
+    signal,
+    async run() {
+      scanForBlankThumbnails();
+    }
+  });
   return () => [...reportLog];
 }

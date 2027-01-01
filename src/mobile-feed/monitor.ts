@@ -94,15 +94,15 @@ async function takeTurn(signal: AbortSignal) {
   }
 }
 
-export function startMobileFeedMonitor() {
-  // Lives as long as the page does
-  const { signal: pageSignal } = new AbortController();
+export function startMobileFeedMonitor(ownerSignal: AbortSignal) {
   const isPageVisible = createCell(!document.hidden);
-  document.addEventListener("visibilitychange", () => isPageVisible.set(!document.hidden));
+  document.addEventListener("visibilitychange", () => isPageVisible.set(!document.hidden), {
+    signal: ownerSignal
+  });
 
   createEffect({
     select: () => isExtensionEnabled() && isPageVisible.get(),
-    signal: pageSignal,
+    signal: ownerSignal,
     run({ value: isWatching, signal }) {
       if (!isWatching) {
         return;

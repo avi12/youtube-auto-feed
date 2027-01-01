@@ -30,13 +30,14 @@ function applySettings(data: unknown) {
   }
 }
 
-export function initSettingsClient() {
+export function initSettingsClient(signal: AbortSignal) {
   let isPushReceived = false;
 
-  settingsMessenger.onMessage("settingsChanged", ({ data }) => {
+  const stopListening = settingsMessenger.onMessage("settingsChanged", ({ data }) => {
     isPushReceived = true;
     applySettings(data);
   });
+  signal.addEventListener("abort", stopListening, { once: true });
   // The answer was read before any change pushed since, so a push outranks it
   settingsMessenger
     .sendMessage("getSettings")

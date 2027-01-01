@@ -31,6 +31,7 @@ function createHeldResponse(name: string) {
 }
 
 async function interceptFetch(responses: Response[]) {
+  vi.stubGlobal("document", new EventTarget());
   vi.stubGlobal("fetch", async () => responses.shift());
   vi.stubGlobal("defineContentScript", ({ main }: { main: () => void }) => main());
   await import("@/entrypoints/fetch-interceptor.content");

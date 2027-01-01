@@ -232,18 +232,26 @@ function handleResize() {
   reanchorOpenMenu();
 }
 
-export function startOpenMenuTracking() {
-  document.addEventListener("iron-overlay-opened", recordOpenedMenu, true);
+export function startOpenMenuTracking(signal: AbortSignal) {
+  document.addEventListener("iron-overlay-opened", recordOpenedMenu, {
+    capture: true,
+    signal
+  });
   // YouTube changes the number of columns a moment after the window resized, which resizes the tile once more
   const tileObserver = new ResizeObserver(handleResize);
-  addEventListener("resize", () => {
-    handleResize();
-    tileObserver.disconnect();
+  addEventListener(
+    "resize",
+    () => {
+      handleResize();
+      tileObserver.disconnect();
 
-    if (openMenu) {
-      tileObserver.observe(openMenu.elItem);
-    }
-  });
+      if (openMenu) {
+        tileObserver.observe(openMenu.elItem);
+      }
+    },
+    { signal }
+  );
+  signal.addEventListener("abort", () => tileObserver.disconnect(), { once: true });
 }
 
 export type MenuPin = Prettify<{

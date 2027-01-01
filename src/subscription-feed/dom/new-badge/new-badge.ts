@@ -210,8 +210,12 @@ function repaintNewBadges() {
   }
 }
 
-function dismissBadgeOfPressedVideo(event: Event) {
-  const elTarget = event.target;
+interface DismissBadgeParams {
+  elTarget: EventTarget | null;
+  signal: AbortSignal;
+}
+
+function dismissBadgeOfPressedVideo({ elTarget, signal }: DismissBadgeParams) {
   if (!isElement(elTarget)) {
     return;
   }
@@ -222,16 +226,28 @@ function dismissBadgeOfPressedVideo(event: Event) {
     return;
   }
 
-  // A feed write already under way may still carry the badge, so the repaint comes after it. It belongs to no
-  // page visit: it only ever brings the grid in line with the marked-video map.
+  // A feed write already under way may still carry the badge, so the repaint comes after it. It outlives
+  // the page visit: it only ever brings the grid in line with the marked-video map.
   pageWrites
     .enqueue({
       key: PageWrite.Badge,
+      signal,
       run: repaintNewBadges
     })
     .catch(() => {});
 }
 
-export function startNewBadgeDismissal() {
-  document.addEventListener("pointerdown", dismissBadgeOfPressedVideo, true);
+export function startNewBadgeDismissal(signal: AbortSignal) {
+  document.addEventListener(
+    "pointerdown",
+    ({ target }) =>
+      dismissBadgeOfPressedVideo({
+        elTarget: target,
+        signal
+      }),
+    {
+      capture: true,
+      signal
+    }
+  );
 }

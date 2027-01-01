@@ -16,7 +16,10 @@ const settingsPage = vi.hoisted(() => {
       }
     },
     messenger: {
-      onMessage: (_type: string, handler: (message: { data: unknown }) => void) => handlers.push(handler),
+      onMessage(_type: string, handler: (message: { data: unknown }) => void) {
+        handlers.push(handler);
+        return () => {};
+      },
       sendMessage: vi.fn()
     }
   };
@@ -69,7 +72,7 @@ afterEach(() => {
 
 test("a push that beats the startup answer is not undone by it", async () => {
   settingsPage.messenger.sendMessage.mockResolvedValue(defaultSettings());
-  initSettingsClient();
+  initSettingsClient(new AbortController().signal);
   settingsPage.push(SWITCHED_ON);
   await vi.advanceTimersByTimeAsync(SETTLE_MS);
   expect(isVideoPageUpdatesEnabled()).toBe(true);

@@ -50,7 +50,7 @@ test("a badge dismissed during a feed write is taken off after that write", asyn
   vi.stubGlobal("document", {
     addEventListener: (_type: string, listener: (event: object) => void) => pressListeners.push(listener)
   });
-  startNewBadgeDismissal();
+  startNewBadgeDismissal(new AbortController().signal);
   markVideosAsNew({
     contents: [item],
     previousInlineIds: new Set()

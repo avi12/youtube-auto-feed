@@ -1,5 +1,6 @@
 import { feedMessenger } from "@/shared/feed-messaging";
 import { ytafChannel } from "@/shared/messaging";
+import { takeOverPage } from "@/shared/page-ownership";
 import { createEffect } from "@/shared/reactivity/cell";
 import { resetLazyUpdates } from "@/subscription-feed/dom/lazy/lazy-update";
 import { startOpenMenuTracking } from "@/subscription-feed/dom/mirror/mirror-open-menu";
@@ -22,25 +23,30 @@ const MONITOR_BY_PAGE_KIND = {
   [PageKind.Other]: startOtherPageMonitor
 };
 
-const { signal: documentSignal } = new AbortController();
+const MONITOR_SCRIPT_NAME = "monitor";
 
 export function startSubscriptionMonitor() {
-  startThumbnailHealer();
-  startNewBadgeDismissal();
-  startOpenMenuTracking();
-  installDevBridge();
+  const ownerSignal = takeOverPage(MONITOR_SCRIPT_NAME);
+  startThumbnailHealer(ownerSignal);
+  startNewBadgeDismissal(ownerSignal);
+  startOpenMenuTracking(ownerSignal);
+  installDevBridge(ownerSignal);
 
-  feedMessenger.onMessage("browseResponse", ({ data }) => handleBrowseResponse(data));
+  const stopFeedMessages = feedMessenger.onMessage("browseResponse", ({ data }) => handleBrowseResponse(data));
+  ownerSignal.addEventListener("abort", stopFeedMessages, { once: true });
   // Heard on every page, not only the feed: an unsubscribe made on a channel page has to be known on return
-  ytafChannel.onMessage(handleSubscriptionChange);
-  initSettingsClient();
-  trackVisits();
+  ytafChannel.onMessage({
+    handler: handleSubscriptionChange,
+    signal: ownerSignal
+  });
+  initSettingsClient(ownerSignal);
+  trackVisits(ownerSignal);
   beginVisit();
   createEffect({
     select: visit.get,
-    signal: documentSignal,
+    signal: ownerSignal,
     run({ value: currentVisit, signal }) {
-      resetLazyUpdates();
+      signal.addEventListener("abort", resetLazyUpdates, { once: true });
       MONITOR_BY_PAGE_KIND[currentVisit.kind]({
         visit: currentVisit,
         signal

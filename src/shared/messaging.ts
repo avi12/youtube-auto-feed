@@ -14,6 +14,11 @@ export type SubscriptionChange = Omit<YtafMessage, "type">;
 
 const isYtafMessage = createGuard(subscriptionChangeSchema);
 
+interface ListenParams {
+  handler: (change: SubscriptionChange) => void;
+  signal: AbortSignal;
+}
+
 // Reaches every YouTube tab, the sending one included: each side opens a channel of its own
 export const ytafChannel = {
   sendMessage(message: YtafMessage) {
@@ -21,12 +26,13 @@ export const ytafChannel = {
     channel.postMessage(message);
     channel.close();
   },
-  onMessage(handler: (change: SubscriptionChange) => void) {
+  onMessage({ handler, signal }: ListenParams) {
     const channel = new BroadcastChannel(CHANNEL_NAME);
     channel.onmessage = ({ data }) => {
       if (isYtafMessage(data)) {
         handler(data);
       }
     };
+    signal.addEventListener("abort", () => channel.close(), { once: true });
   }
 };

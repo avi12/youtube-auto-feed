@@ -2,6 +2,7 @@ import { isRequest } from "@/shared/dom-guards";
 import { feedMessenger } from "@/shared/feed-messaging";
 import { OWN_REQUEST_MARKER_HEADER, SUBSCRIPTIONS_BROWSE_ID } from "@/shared/innertube-requests";
 import { ytafChannel } from "@/shared/messaging";
+import { takeOverPage } from "@/shared/page-ownership";
 import { warnInDev } from "@/shared/warn-in-dev";
 import { z } from "@/shared/zod";
 import { createGuard } from "@/shared/zod-guard";
@@ -14,6 +15,7 @@ declare global {
   var __ytafHonorsSemiSubTags: number | undefined;
 }
 
+const INTERCEPTOR_SCRIPT_NAME = "interceptor";
 const GZIP_ENCODING = "gzip";
 const BROWSE_ENDPOINT = "/youtubei/v1/browse";
 const SEMI_SUB_CONTRACT_VERSION = 2;
@@ -54,6 +56,7 @@ export default defineContentScript({
   main() {
     globalThis.__ytafFeedMessenger = feedMessenger;
     globalThis.__ytafHonorsSemiSubTags = SEMI_SUB_CONTRACT_VERSION;
+    const ownerSignal = takeOverPage(INTERCEPTOR_SCRIPT_NAME);
     const originalFetch = fetch.bind(globalThis);
     let watchedRequestCount = 0;
     let newestMirroredRequest = 0;
@@ -73,7 +76,8 @@ export default defineContentScript({
       const url = isRequest(input) ? input.url : String(input);
       const isBrowse = url.includes(BROWSE_ENDPOINT) && !isOwnRequest(init?.headers);
       const isSubscription = url.includes(SUBSCRIPTION_ENDPOINT);
-      const isWatchedRequest = isBrowse || isSubscription;
+      // A newer copy wraps this one, which then only passes requests through
+      const isWatchedRequest = !ownerSignal.aborted && (isBrowse || isSubscription);
       if (!isWatchedRequest) {
         return originalFetch(input, init);
       }

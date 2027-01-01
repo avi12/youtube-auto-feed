@@ -19,6 +19,7 @@ State cells (the visit, tab visibility, settings, a pending subscription change)
 - Every change to the page is a task in the one page-write queue. Requests are made before a task is queued, never inside it; a task rereads the page when its turn comes and never waits for another task
 - A newer write of the same kind replaces one still waiting, so a kind must carry everything its predecessor would have done
 - An answer older than one already taken is dropped, and a result that was invalidated while in flight is never cached
+- An update destroys the extension context but page-world code runs on, so a starting script takes the page over and retires the copy before it. Every listener, observer and channel is tied to the owner's signal; nothing may be started without one
 - Repeating work uses the shared poller, which never overlaps its own turns; no bare `setInterval`
 
 # Constraints
