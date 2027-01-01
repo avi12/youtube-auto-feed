@@ -42,6 +42,11 @@ function channelIdsFromRequest(requestText: string) {
   }
 }
 
+interface MirrorFeedResponseParams {
+  response: Response;
+  requestNumber: number;
+}
+
 export default defineContentScript({
   matches: ["https://www.youtube.com/*"],
   world: "MAIN",
@@ -50,6 +55,19 @@ export default defineContentScript({
     globalThis.__ytafFeedMessenger = feedMessenger;
     globalThis.__ytafHonorsSemiSubTags = SEMI_SUB_CONTRACT_VERSION;
     const originalFetch = fetch.bind(globalThis);
+    let watchedRequestCount = 0;
+    let newestMirroredRequest = 0;
+
+    // Bodies can finish out of order; one older than what the monitor already has would undo it
+    async function mirrorFeedResponse({ response, requestNumber }: MirrorFeedResponseParams) {
+      const data: unknown = await response.clone().json();
+      if (requestNumber < newestMirroredRequest) {
+        return;
+      }
+
+      newestMirroredRequest = requestNumber;
+      await feedMessenger.sendMessage("browseResponse", data);
+    }
 
     globalThis.fetch = async (input, init) => {
       const url = isRequest(input) ? input.url : String(input);
@@ -60,16 +78,16 @@ export default defineContentScript({
         return originalFetch(input, init);
       }
 
+      const requestNumber = ++watchedRequestCount;
       const pendingRequestText = readRequestText(input, init).catch(() => "");
       const response = await originalFetch(input, init);
       const requestText = await pendingRequestText;
-      const isSubscriptionsFeed = isBrowse && requestText.includes(SUBSCRIPTIONS_BROWSE_ID);
+      const isSubscriptionsFeed = isBrowse && response.ok && requestText.includes(SUBSCRIPTIONS_BROWSE_ID);
       if (isSubscriptionsFeed) {
-        response
-          .clone()
-          .json()
-          .then(data => feedMessenger.sendMessage("browseResponse", data))
-          .catch(() => {});
+        mirrorFeedResponse({
+          response,
+          requestNumber
+        }).catch(() => {});
       }
 
       const isSubscriptionChanged = isSubscription && response.ok;
