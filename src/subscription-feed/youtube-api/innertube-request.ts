@@ -9,6 +9,8 @@ import { toHex } from "@/shared/hex";
 import { OWN_REQUEST_MARKER_HEADER } from "@/shared/innertube-requests";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 
+import { sendOwnRequest } from "./own-request";
+
 export enum InnerTubeEndpoint {
   Browse = "/youtubei/v1/browse?prettyPrint=false",
   Guide = "/youtubei/v1/guide?prettyPrint=false",
@@ -73,9 +75,10 @@ async function buildHeaders(clientVersion: string) {
 type PostInnerTubeParams = Prettify<{
   endpoint: InnerTubeEndpoint;
   payload?: Record<string, string>;
+  signal: AbortSignal;
 }>;
 
-export async function postInnerTube({ endpoint, payload }: PostInnerTubeParams) {
+export async function postInnerTube({ endpoint, payload, signal }: PostInnerTubeParams) {
   const context = ytcfg?.get("INNERTUBE_CONTEXT");
   if (!context) {
     return null;
@@ -86,19 +89,18 @@ export async function postInnerTube({ endpoint, payload }: PostInnerTubeParams) 
     return null;
   }
 
-  const response = await fetch(endpoint, {
-    method: "POST",
-    credentials: "include",
-    headers,
-    body: JSON.stringify({
-      context,
-      ...payload
-    })
-  }).catch(() => null);
-  if (!response?.ok) {
-    return null;
-  }
-
-  const parsed: unknown = await response.json().catch(() => null);
-  return parsed;
+  return sendOwnRequest<unknown>({
+    url: endpoint,
+    init: {
+      method: "POST",
+      credentials: "include",
+      headers,
+      body: JSON.stringify({
+        context,
+        ...payload
+      })
+    },
+    read: async response => (response.ok ? response.json() : null),
+    signal
+  });
 }

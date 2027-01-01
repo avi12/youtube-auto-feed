@@ -10,7 +10,8 @@
 // alternative: it truncates past ~100 subscriptions, while the guide list is complete.
 //
 // The set only changes when the user subscribes or unsubscribes, which the monitor already watches
-// for, so it is held for a long trust window. A new subscription drops it; a channel the user leaves is
+// for, so it is held for a long trust window. A new subscription drops it, along with a guide already on
+// its way, which may not list that channel yet; a channel the user leaves is
 // taken out of it on the spot and remembered as left for as long as the set is trusted, since YouTube may
 // go on listing that channel for a while. A failed call backs off
 // rather than retrying every poll, and callers treat a missing set as "keep everything".
@@ -28,10 +29,15 @@ const FAILED_FETCH_BACKOFF_MS = 5 * 60 * 1000;
 /** Every followed channel's id, with its handle when the guide gives one */
 export type SubscribedChannels = Map<string, string | null>;
 
+interface PendingGuide {
+  controller: AbortController;
+  channels: Promise<SubscribedChannels | null>;
+}
+
 let cachedChannels: SubscribedChannels | null = null;
 let cachedUntil = 0;
 let retryAfter = 0;
-let pendingFetch: Promise<SubscribedChannels | null> | null = null;
+let pendingGuide: PendingGuide | null = null;
 const leftUntilByChannelId = new Map<string, number>();
 
 export function isLeftChannel(channelId: string) {
@@ -68,12 +74,24 @@ export function isAnyChannelSubscribed({ subscribed, channelIds }: IsAnyChannelS
   return channelIds.some(channelId => subscribed.has(channelId));
 }
 
+function forgetLapsedDepartures() {
+  for (const channelId of leftUntilByChannelId.keys()) {
+    if (!isLeftChannel(channelId)) {
+      leftUntilByChannelId.delete(channelId);
+    }
+  }
+}
+
 export function recordSubscriptionChange({ channelIds, isSubscribed }: SubscriptionChange) {
   const isChannelUnknown = channelIds.length === 0;
   if (isSubscribed || isChannelUnknown) {
     cachedChannels = null;
     retryAfter = 0;
+    pendingGuide?.controller.abort();
+    pendingGuide = null;
   }
+
+  forgetLapsedDepartures();
 
   for (const channelId of channelIds) {
     if (isSubscribed) {
@@ -89,16 +107,26 @@ export function recordSubscriptionChange({ channelIds, isSubscribed }: Subscript
 // The guide also links a few channels of YouTube's own. Counting those as followed only ever keeps a video.
 function toSubscribedChannels(guide: unknown) {
   const channels: SubscribedChannels = linkedChannels(guide);
+  forgetLapsedDepartures();
   for (const channelId of leftUntilByChannelId.keys()) {
-    if (isLeftChannel(channelId)) {
-      channels.delete(channelId);
-    }
+    channels.delete(channelId);
   }
   return channels;
 }
 
-async function refreshSubscribedChannels() {
-  const channels = toSubscribedChannels(await postInnerTube({ endpoint: InnerTubeEndpoint.Guide }));
+// Callers share one request, so it answers to none of their signals, only to a change of subscriptions.
+// One given up on answers "unknown": its set may lack the channel just followed.
+async function refreshSubscribedChannels(signal: AbortSignal) {
+  const guide = await postInnerTube({
+    endpoint: InnerTubeEndpoint.Guide,
+    signal
+  });
+  if (signal.aborted) {
+    return null;
+  }
+
+  pendingGuide = null;
+  const channels = toSubscribedChannels(guide);
   if (channels.size === 0) {
     warnInDev("The guide lists no channels, so shelves keep videos of channels no longer followed");
     retryAfter = Date.now() + FAILED_FETCH_BACKOFF_MS;
@@ -120,8 +148,13 @@ export async function resolveSubscribedChannels() {
     return null;
   }
 
-  pendingFetch ??= refreshSubscribedChannels().finally(() => {
-    pendingFetch = null;
-  });
-  return pendingFetch;
+  if (!pendingGuide) {
+    const controller = new AbortController();
+    pendingGuide = {
+      controller,
+      channels: refreshSubscribedChannels(controller.signal)
+    };
+  }
+
+  return pendingGuide.channels;
 }

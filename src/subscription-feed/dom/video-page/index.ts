@@ -1,3 +1,4 @@
+import { pageSignal } from "@/subscription-feed/page-signal";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import { isOnShortsPage, videoIdFromLocation } from "@/subscription-feed/utils/subscriptions-page";
 import type { EndScreenVideo } from "@/subscription-feed/youtube-api/parse-watch-next";
@@ -42,7 +43,8 @@ export async function refreshVideoPage({ videoId, isPictureCheckDue }: RefreshVi
   const watchNext = await fetchWatchNext({
     videoId,
     selectedChipToken: isShorts ? null : selectedRelatedChipToken(),
-    displayedRelatedCount: isShorts ? 0 : relatedSections().flatMap(relatedLockupElements).length
+    displayedRelatedCount: isShorts ? 0 : relatedSections().flatMap(relatedLockupElements).length,
+    signal: pageSignal
   });
   // The answer is dropped when the viewer moved on to another video while it was in flight.
   const isStillShowing =

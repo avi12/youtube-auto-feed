@@ -1,6 +1,7 @@
 import { isInViewport, nextFrame } from "@/subscription-feed/dom/animations";
 import { createRemovalGhosts, dissolveRemovalGhosts } from "@/subscription-feed/dom/mirror/mirror-ghosts";
 import { glideToRest, pinAtPosition, positionIn } from "@/subscription-feed/dom/mirror/mirror-glide";
+import { pageSignal } from "@/subscription-feed/page-signal";
 import { isAnimationsEnabled } from "@/subscription-feed/settings-state";
 import type { RelatedSectionData } from "@/subscription-feed/types/innertube";
 import type { PolymerElement } from "@/subscription-feed/types/polymer";
@@ -70,10 +71,16 @@ function collectProbeCandidates(freshVideoIds: Set<string>) {
 
 async function probeDeletedVideoIds(candidates: string[]) {
   const verdicts = await Promise.all(
-    candidates.map(async videoId => ({
-      videoId,
-      isAvailable: (await fetchVideoChannel(videoId)).isAvailable
-    }))
+    candidates.map(async videoId => {
+      const { isAvailable } = await fetchVideoChannel({
+        videoId,
+        signal: pageSignal
+      });
+      return {
+        videoId,
+        isAvailable
+      };
+    })
   );
   for (const { videoId, isAvailable } of verdicts) {
     absentPollsByVideoId.delete(videoId);

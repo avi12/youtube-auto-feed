@@ -20,16 +20,32 @@ import {
 
 const MAX_RELATED_PAGES = 4;
 
-async function postWatchNext(payload: Record<string, string>) {
+type PostWatchNextParams = Prettify<{
+  payload: Record<string, string>;
+  signal: AbortSignal;
+}>;
+
+async function postWatchNext({ payload, signal }: PostWatchNextParams) {
   const response = await postInnerTube({
     endpoint: InnerTubeEndpoint.Next,
-    payload
+    payload,
+    signal
   });
   return isInnerTubeWatchNextResponse(response) ? response : null;
 }
 
-async function fetchRelatedContinuation(token: string) {
-  const response = await postWatchNext({ continuation: token });
+type FetchRelatedContinuationParams = Prettify<{
+  token: string;
+  signal: AbortSignal;
+}>;
+
+async function fetchRelatedContinuation({ token, signal }: FetchRelatedContinuationParams) {
+  const response = await postWatchNext({
+    payload: {
+      continuation: token
+    },
+    signal
+  });
   return response ? relatedPageFromContinuation(response) : null;
 }
 
@@ -37,12 +53,28 @@ type FetchWatchNextParams = Prettify<{
   videoId: string;
   selectedChipToken: string | null;
   displayedRelatedCount: number;
+  signal: AbortSignal;
 }>;
 
-export async function fetchWatchNext({ videoId, selectedChipToken, displayedRelatedCount }: FetchWatchNextParams) {
+export async function fetchWatchNext({
+  videoId,
+  selectedChipToken,
+  displayedRelatedCount,
+  signal
+}: FetchWatchNextParams) {
   const [response, chipPage] = await Promise.all([
-    postWatchNext({ videoId }),
-    selectedChipToken ? fetchRelatedContinuation(selectedChipToken) : null
+    postWatchNext({
+      payload: {
+        videoId
+      },
+      signal
+    }),
+    selectedChipToken
+      ? fetchRelatedContinuation({
+          token: selectedChipToken,
+          signal
+        })
+      : null
   ]);
   if (!response) {
     return null;
@@ -54,9 +86,17 @@ export async function fetchWatchNext({ videoId, selectedChipToken, displayedRela
   const pageCount = Math.min(MAX_RELATED_PAGES, Math.round(displayedRelatedCount / Math.max(related.length, 1)));
   let continuationToken = firstPage?.continuationToken ?? null;
   for (let iPage = 1; iPage < pageCount && continuationToken; iPage++) {
-    const page = await fetchRelatedContinuation(continuationToken);
+    const page = await fetchRelatedContinuation({
+      token: continuationToken,
+      signal
+    });
     related.push(...(page?.related ?? []));
     continuationToken = page?.continuationToken ?? null;
+  }
+
+  // An abort while pages were walked leaves the list short of what is on screen
+  if (signal.aborted) {
+    return null;
   }
 
   return {

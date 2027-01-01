@@ -5,14 +5,20 @@
 // directly is what the page itself does.
 
 import { SUBSCRIPTIONS_BROWSE_ID } from "@/shared/innertube-requests";
+import type { Prettify } from "@/subscription-feed/types/prettify";
 
 import { InnerTubeEndpoint, postInnerTube } from "./innertube-request";
 
-export async function fetchSubscriptionsBrowse() {
+type FetchSubscriptionsBrowseParams = Prettify<{
+  signal: AbortSignal;
+}>;
+
+export async function fetchSubscriptionsBrowse({ signal }: FetchSubscriptionsBrowseParams) {
   return postInnerTube({
     endpoint: InnerTubeEndpoint.Browse,
     payload: {
       browseId: SUBSCRIPTIONS_BROWSE_ID
-    }
+    },
+    signal
   });
 }

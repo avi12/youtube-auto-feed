@@ -1,5 +1,6 @@
 import { z } from "@/shared/zod";
 import { createGuard } from "@/shared/zod-guard";
+import { pageSignal } from "@/subscription-feed/page-signal";
 import { POLL_INTERVAL_MS } from "@/subscription-feed/polling/polling-state";
 import { isExtensionEnabled } from "@/subscription-feed/settings-state";
 import { isOnSubscriptionsPage } from "@/subscription-feed/utils/subscriptions-page";
@@ -54,7 +55,7 @@ function readGrid() {
 }
 
 async function refreshFeed() {
-  const response = await fetchSubscriptionsBrowse();
+  const response = await fetchSubscriptionsBrowse({ signal: pageSignal });
   if (!isBrowseResponse(response)) {
     return;
   }

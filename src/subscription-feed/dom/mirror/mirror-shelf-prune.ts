@@ -4,6 +4,7 @@ import {
   isSemiSubscribedRichItem,
   videoIdFromRichItem
 } from "@/subscription-feed/dom/rich-item";
+import { pageSignal } from "@/subscription-feed/page-signal";
 import type { InnerTubeRichGridItem } from "@/subscription-feed/types/innertube";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import { fetchVideoChannel } from "@/subscription-feed/youtube-api/oembed";
@@ -64,7 +65,10 @@ async function lookupVideoChannel({ videoId, budget }: LookupVideoChannelParams)
   }
 
   budget.channelLookups++;
-  const channel = await fetchVideoChannel(videoId);
+  const channel = await fetchVideoChannel({
+    videoId,
+    signal: pageSignal
+  });
   channelByVideoId.set(videoId, {
     ...channel,
     until: Date.now() + RESOLVED_TRUST_MS

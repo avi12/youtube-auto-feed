@@ -3,6 +3,7 @@ import { applyGenericMetadataUpdates, detectAndApplyMetadataChanges } from "@/su
 import { cleanOrphanedGridItems } from "@/subscription-feed/dom/cleanup/orphan-cleanup";
 import { dropUnsubscribedVideos } from "@/subscription-feed/dom/mirror/mirror";
 import { reconcileVisibleThumbnails } from "@/subscription-feed/dom/update/thumbnail-content-watch";
+import { pageSignal } from "@/subscription-feed/page-signal";
 import { isOnSubscriptionsPage, isOnVideoPage } from "@/subscription-feed/utils/subscriptions-page";
 import { fetchInitialVideos, fetchPageVideos } from "@/subscription-feed/youtube-api/fetch";
 import { recordSubscriptionChange } from "@/subscription-feed/youtube-api/subscribed-channels";
@@ -16,7 +17,7 @@ export async function fetchFreshVideos() {
     return;
   }
 
-  const payload = await fetchInitialVideos();
+  const payload = await fetchInitialVideos({ signal: pageSignal });
   if (payload) {
     preloadSnapshotThumbnails(payload.snapshots);
     await applyChanges(payload);
@@ -35,7 +36,9 @@ export async function pollMetadata() {
     return;
   }
 
-  const freshSnapshots = isFeed ? (await fetchInitialVideos())?.snapshots : await fetchPageVideos();
+  const freshSnapshots = isFeed
+    ? (await fetchInitialVideos({ signal: pageSignal }))?.snapshots
+    : await fetchPageVideos({ signal: pageSignal });
   if (!freshSnapshots || state.isApplyingChanges) {
     return;
   }
