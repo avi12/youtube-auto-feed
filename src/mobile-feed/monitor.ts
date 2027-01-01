@@ -1,6 +1,7 @@
+import { createCell, createEffect } from "@/shared/reactivity/cell";
+import { startPoller } from "@/shared/reactivity/poller";
 import { z } from "@/shared/zod";
 import { createGuard } from "@/shared/zod-guard";
-import { pageSignal } from "@/subscription-feed/page-signal";
 import { POLL_INTERVAL_MS } from "@/subscription-feed/polling/cadence";
 import { isExtensionEnabled } from "@/subscription-feed/settings-state";
 import { isOnSubscriptionsPage } from "@/subscription-feed/utils/subscriptions-page";
@@ -54,9 +55,10 @@ function readGrid() {
     : null;
 }
 
-async function refreshFeed() {
-  const response = await fetchSubscriptionsBrowse({ signal: pageSignal });
-  if (!isBrowseResponse(response)) {
+async function refreshFeed(signal: AbortSignal) {
+  const response = await fetchSubscriptionsBrowse({ signal });
+  const isApplicable = !signal.aborted && isBrowseResponse(response);
+  if (!isApplicable) {
     return;
   }
 
@@ -85,15 +87,33 @@ async function refreshFeed() {
   dispatchEvent(new CustomEvent(COMMAND_EVENT, { detail }));
 }
 
-export function startMobileFeedMonitor() {
-  async function poll() {
-    const isWatching = isExtensionEnabled() && !document.hidden && isOnSubscriptionsPage();
-    if (isWatching) {
-      await refreshFeed().catch(() => {});
-    }
-
-    setTimeout(poll, POLL_INTERVAL_MS);
+// How the mobile app announces a navigation is unknown, so every turn reads the address itself
+async function takeTurn(signal: AbortSignal) {
+  if (isOnSubscriptionsPage()) {
+    await refreshFeed(signal);
   }
+}
 
-  setTimeout(poll, POLL_INTERVAL_MS);
+export function startMobileFeedMonitor() {
+  // Lives as long as the page does
+  const { signal: pageSignal } = new AbortController();
+  const isPageVisible = createCell(!document.hidden);
+  document.addEventListener("visibilitychange", () => isPageVisible.set(!document.hidden));
+
+  createEffect({
+    select: () => isExtensionEnabled() && isPageVisible.get(),
+    signal: pageSignal,
+    run({ value: isWatching, signal }) {
+      if (!isWatching) {
+        return;
+      }
+
+      startPoller({
+        run: () => takeTurn(signal),
+        intervalMs: POLL_INTERVAL_MS,
+        firstDelayMs: POLL_INTERVAL_MS,
+        signal
+      });
+    }
+  });
 }
