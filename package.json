@@ -46,6 +46,7 @@
     "build:zip:opera": "bun run zip:opera",
     "build:zip:all": "bunx concurrently \"bun run zip\" \"bun run zip:firefox\" \"bun run zip:opera\" --names Chrome,Firefox,Opera",
     "compile": "tsc --noEmit",
+    "test": "vitest run",
     "lint": "avi12-lint",
     "postinstall": "wxt prepare",
     "lint:fix": "avi12-lint --fix",
