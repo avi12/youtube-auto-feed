@@ -14,19 +14,32 @@ export default defineContentScript({
 
     settingsMessenger.onMessage("getSettings", () => currentSettings);
 
-    const settings = await loadStoredSettings();
-    currentSettings = settings;
-
-    function broadcastSettings() {
+    function publishSettings(settings: FeedSettings) {
+      currentSettings = settings;
       settingsMessenger.sendMessage("settingsChanged", settings).catch(() => {});
     }
 
+    // Watched before loading: a change made meanwhile is newer than whatever the load returns
+    const changedWhileLoading: Partial<FeedSettings> = {};
     for (const name of SETTING_NAMES) {
       storage.watch<boolean>(SETTING_STORAGE_KEYS[name], value => {
-        settings[name] = value ?? defaults[name];
-        broadcastSettings();
+        const newValue = value ?? defaults[name];
+        if (!currentSettings) {
+          changedWhileLoading[name] = newValue;
+          return;
+        }
+
+        publishSettings({
+          ...currentSettings,
+          [name]: newValue
+        });
       });
     }
-    broadcastSettings();
+
+    const storedSettings = await loadStoredSettings();
+    publishSettings({
+      ...storedSettings,
+      ...changedWhileLoading
+    });
   }
 });
