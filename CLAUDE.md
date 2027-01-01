@@ -6,10 +6,20 @@ A browser extension that keeps the YouTube subscriptions feed (`/feed/subscripti
 
 - Two MAIN-world content scripts on `youtube.com/*`:
   - `src/entrypoints/fetch-interceptor.content.ts` (runAt `document_start`) - mirrors YouTube's own InnerTube `/browse` response for `FEsubscriptions` to the subscriptions-feed monitor over a typed custom-event message channel.
-  - The monitor - everything else. It owns the polling lifecycle, parses InnerTube into `VideoSnapshot[]`, diffs previous vs fresh snapshots for metadata edits (patched in place), and mirrors the response's order into the grid for added, removed and moved videos, all through Polymer-aware mutations.
-- Polling cadence: 5s full feed, 10s metadata-only. Polling pauses while the tab is hidden.
+  - The monitor - everything else. It is state-driven (see Concurrency), owns the polling, parses InnerTube into `VideoSnapshot[]`, diffs previous vs fresh snapshots for metadata edits (patched in place), and mirrors the response's order into the grid for added, removed and moved videos, all through Polymer-aware mutations.
+- Polling cadence: the feed every 5s, other pages with video grids every 10s (metadata only). Polling pauses while the tab is hidden.
 - The mobile site (`m.youtube.com`, for Firefox for Android) gets a MAIN-world monitor of its own. Its app is not Polymer: setting `.data` never repaints, so the monitor hands the merged feed to the app's own `reloadContinuationItemsCommand` through the `yt-innertube-command` window event, which keeps the tiles and the scroll. The grid's own `data.contents` keeps the first page forever, so the current feed is read off the tiles. Videos loaded by scrolling stay; only what a tile shows decides whether it changed.
 - Video pages (`/watch`, `/shorts`) get an opt-in monitor of their own (popup setting, off by default). It never refetches the watch page HTML (that soft-blocks the video); it asks InnerTube `/next` - following the selected related chip and any scrolled pages - and lets YouTube refresh views, likes and date through YouTube's own update command. Switching it on refreshes at once, then every 10s; switching it off stops it.
+
+# Concurrency
+
+State cells (the visit, tab visibility, settings, a pending subscription change) drive everything; effects over them start the work and abort it when the state changes. Never start or stop a monitor by hand - change the state.
+
+- Work that waits takes an `AbortSignal` and checks it after every wait, before it writes. What it put on the page is cleaned up either way
+- Every change to the page is a task in the one page-write queue. Requests are made before a task is queued, never inside it; a task rereads the page when its turn comes and never waits for another task
+- A newer write of the same kind replaces one still waiting, so a kind must carry everything its predecessor would have done
+- An answer older than one already taken is dropped, and a result that was invalidated while in flight is never cached
+- Repeating work uses the shared poller, which never overlaps its own turns; no bare `setInterval`
 
 # Constraints
 
@@ -143,7 +153,7 @@ Compare output band-by-band: same section names, same counts, Chrome's IDs prese
 
 # Workflow
 
-- After each modification, run `bun run lint` across the project
+- After each modification, run `bun run lint` across the project, and `bun run test` after touching anything asynchronous
 - Commit messages must be short and to the point
 
 # Hardcoded values

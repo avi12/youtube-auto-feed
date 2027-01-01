@@ -43,8 +43,8 @@ flowchart TD
    with a marker header so the interceptor ignores them (no infinite loop).
 
 2. **Poll on a cadence.** Once on the subscriptions page, the monitor (`polling/`) refetches
-   the feed on a timer - the full feed every 5 seconds and a lighter metadata-only pass every
-   10 seconds, after an initial ~10s settle - and pauses entirely while the tab is hidden. The
+   the feed every 5 seconds, after an initial ~10s settle, and pauses entirely while the tab is
+   hidden. Other pages with video grids get a metadata-only pass every 10 seconds. The
    interceptor's captured `/browse` response seeds the first baseline; each subsequent poll
    asks InnerTube for the feed the way YouTube does (re-reading the page's HTML only when that
    fails), parses it, and hands it to the diff. An unsubscribe names its channel, so that
@@ -75,6 +75,41 @@ flowchart TD
      wanted: subscription is read from the channels YouTube's sidebar data links to, and deletion
      is confirmed by a 404 from a lightweight oEmbed call. When that channel list misses a
      channel the Latest band shows, it was not read whole and nothing is removed. Insertion stays Latest-band only; this step never adds to a shelf.
+
+## State drives the work
+
+Nothing starts or stops a monitor by hand. The monitor's inputs are a few **cells** - the current
+visit, whether the tab is visible, the settings, a pending subscription change, a feed response
+YouTube just received - and **effects** over them decide what runs (`shared/reactivity/`, modelled on
+Svelte's `$state` and `$effect`).
+
+```mermaid
+flowchart TD
+    visit["visit<br/>(one per navigation)"] --> session["feed session<br/>snapshots, readiness"]
+    session --> live["live feed<br/>ready + visible + switched on"]
+    settings["settings"] --> live
+    tab["tab visibility"] --> live
+    live --> poller["poller, orphan cleanup, thumbnail watch"]
+    live --> change["pending unsubscribe"]
+    live --> announced["YouTube's own feed response"]
+    poller --> queue["page-write queue<br/>one write at a time"]
+    change --> queue
+    announced --> queue
+```
+
+Four rules keep it free of races:
+
+- **Work dies with the state that started it.** Each effect run gets an `AbortSignal`, aborted before
+  the next run starts. Requests carry it, and code checks it after every wait, so an answer that
+  arrives after a navigation or a switch-off is dropped.
+- **One write at a time.** Every change to the page is a task in the page-write queue (`page-writes.ts`),
+  as Vite does for hot updates. A write that finds another one running waits for its turn instead of
+  being lost, and a newer write of the same kind replaces an older one still waiting. Requests are made
+  before a task is queued, never inside it, and a task never waits for another task.
+- **The newest answer wins.** Feed requests take a ticket, and an answer older than one already taken is
+  dropped. A poller never starts a turn before the last one ended.
+- **State belongs to its visit.** What the feed is known to show lives in the visit's session, so leftover
+  work can only touch a session nobody reads any more.
 
 ## Video pages (opt-in)
 
@@ -120,8 +155,10 @@ src/
     popup/                         settings UI (Svelte)
     styles.content/                injected CSS (the animations)
   shared/                          cross-context messaging + settings storage
+    reactivity/                    cells + effects, the serial queue, the poller
   subscription-feed/               the monitor
-    polling/                       the timer loop: fetch, schedule, apply, lifecycle, state
+    page-writes.ts                 the one queue every change to the page goes through
+    polling/                       what runs when: visits, the feed session, one monitor per page kind
     youtube-api/                   parse raw InnerTube -> VideoSnapshot (Zod-validated);
                                    watch-page + oEmbed probes for shelf-prune subscription/availability
     diff/                          previous vs fresh -> the videos whose metadata changed
