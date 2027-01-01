@@ -100,7 +100,12 @@ export function selectedRelatedChipToken() {
   return elChip?.data.navigationEndpoint?.continuationCommand?.token ?? null;
 }
 
-type ApplyRelatedTileUpdateParams = Prettify<RelatedTile & SnapshotPair & { incoming: Prettify<LockupViewModel> }>;
+type ApplyRelatedTileUpdateParams = Prettify<
+  RelatedTile &
+    SnapshotPair & {
+      incoming: Prettify<LockupViewModel>;
+    }
+>;
 
 async function applyRelatedTileUpdate(update: ApplyRelatedTileUpdateParams) {
   const { elLockup, lockup, fresh, incoming } = update;
@@ -108,6 +113,8 @@ async function applyRelatedTileUpdate(update: ApplyRelatedTileUpdateParams) {
     ...update,
     elImg: isThumbnailUrlChanged(update) ? findThumbnailImg(elLockup) : null,
     refs: collectLockupTextElements(elLockup),
+    // The model already holds the fresh picture, so it is painted even if the tab was hidden meanwhile: no
+    // later refresh would see a difference
     isStillShown: () => videoIdFromRelatedLockup(elLockup) === fresh.videoId,
     mutateModel(isContentImagePreserved) {
       mutateLockupViewModelInPlace({
@@ -131,8 +138,9 @@ async function applyRelatedTileUpdate(update: ApplyRelatedTileUpdateParams) {
 }
 
 // A hovered tile is playing its inline preview; its update waits for the pointer to leave, and the next
-// poll still sees the change because the model was left untouched.
-export async function applyRelatedUpdates(freshSnapshots: Prettify<VideoSnapshot>[]) {
+// poll still sees the change because the model was left untouched. Text and model are current on return;
+// the promises settle once the pictures have been crossfaded in.
+export function applyRelatedUpdates(freshSnapshots: Prettify<VideoSnapshot>[]) {
   const tiles = readRelatedTiles();
   const updates: Promise<void>[] = [];
   for (const rawFresh of freshSnapshots) {
@@ -175,5 +183,5 @@ export async function applyRelatedUpdates(freshSnapshots: Prettify<VideoSnapshot
       })
     );
   }
-  await Promise.all(updates);
+  return updates;
 }

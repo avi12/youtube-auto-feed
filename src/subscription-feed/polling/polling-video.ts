@@ -1,5 +1,6 @@
 import { refreshVideoPage, resetVideoPageTracking } from "@/subscription-feed/dom/video-page";
 import { isMainPlayerVideo } from "@/subscription-feed/dom/video-page/player-pictures";
+import { pageSignal } from "@/subscription-feed/page-signal";
 import { isVideoPageUpdatesEnabled } from "@/subscription-feed/settings-state";
 import { isOnVideoPage, videoIdFromLocation } from "@/subscription-feed/utils/subscriptions-page";
 
@@ -25,7 +26,8 @@ export async function pollVideoPage() {
   await applyExclusively(() =>
     refreshVideoPage({
       videoId,
-      isPictureCheckDue: claimThumbnailWatch()
+      isPictureCheckDue: claimThumbnailWatch(),
+      signal: pageSignal
     })
   );
 }

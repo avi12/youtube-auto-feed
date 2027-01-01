@@ -1,7 +1,6 @@
 import { isInViewport, nextFrame } from "@/subscription-feed/dom/animations";
 import { createRemovalGhosts, dissolveRemovalGhosts } from "@/subscription-feed/dom/mirror/mirror-ghosts";
 import { glideToRest, pinAtPosition, positionIn } from "@/subscription-feed/dom/mirror/mirror-glide";
-import { pageSignal } from "@/subscription-feed/page-signal";
 import { isAnimationsEnabled } from "@/subscription-feed/settings-state";
 import type { RelatedSectionData } from "@/subscription-feed/types/innertube";
 import type { PolymerElement } from "@/subscription-feed/types/polymer";
@@ -37,20 +36,32 @@ const ABSENT_POLLS_BEFORE_PROBE = 3;
 const AVAILABLE_TRUST_MS = 10 * 60 * 1000;
 const MAX_PROBES_PER_POLL = 2;
 
-const absentPollsByVideoId = new Map<string, number>();
-const availableUntilByVideoId = new Map<string, number>();
-const deletedVideoIds = new Set<string>();
-let restoreObserver: MutationObserver | null = null;
+interface RemovalTracking {
+  absentPollsByVideoId: Map<string, number>;
+  availableUntilByVideoId: Map<string, number>;
+  deletedVideoIds: Set<string>;
+  restoreObserver: MutationObserver | null;
+}
+
+function createTracking() {
+  return {
+    absentPollsByVideoId: new Map<string, number>(),
+    availableUntilByVideoId: new Map<string, number>(),
+    deletedVideoIds: new Set<string>(),
+    restoreObserver: null
+  };
+}
+
+// Replaced rather than cleared, so a probe still running for the previous video reports to its own copy.
+let tracking: RemovalTracking = createTracking();
 
 export function resetRelatedRemovalTracking() {
-  absentPollsByVideoId.clear();
-  availableUntilByVideoId.clear();
-  deletedVideoIds.clear();
-  restoreObserver?.disconnect();
-  restoreObserver = null;
+  tracking.restoreObserver?.disconnect();
+  tracking = createTracking();
 }
 
 function collectProbeCandidates(freshVideoIds: Set<string>) {
+  const { absentPollsByVideoId, availableUntilByVideoId } = tracking;
   const candidates: string[] = [];
   for (const videoId of readRelatedTiles().keys()) {
     if (freshVideoIds.has(videoId)) {
@@ -69,19 +80,31 @@ function collectProbeCandidates(freshVideoIds: Set<string>) {
   return candidates.slice(0, MAX_PROBES_PER_POLL);
 }
 
-async function probeDeletedVideoIds(candidates: string[]) {
+type FindDeletedRelatedParams = Prettify<{
+  freshVideoIds: Set<string>;
+  signal: AbortSignal;
+}>;
+
+// Asks about the tiles that stayed away for long enough; only requests, the page is left as it is.
+export async function findDeletedRelated({ freshVideoIds, signal }: FindDeletedRelatedParams) {
+  const { absentPollsByVideoId, availableUntilByVideoId } = tracking;
+  const candidates = collectProbeCandidates(freshVideoIds);
   const verdicts = await Promise.all(
-    candidates.map(async videoId => {
-      const { isAvailable } = await fetchVideoChannel({
-        videoId,
-        signal: pageSignal
-      });
-      return {
-        videoId,
-        isAvailable
-      };
-    })
+    candidates.map(async videoId => ({
+      videoId,
+      isAvailable: (
+        await fetchVideoChannel({
+          videoId,
+          signal
+        })
+      ).isAvailable
+    }))
   );
+  // A request cut short reads as an available video, which nobody confirmed.
+  if (signal.aborted) {
+    return new Set<string>();
+  }
+
   for (const { videoId, isAvailable } of verdicts) {
     absentPollsByVideoId.delete(videoId);
 
@@ -139,19 +162,19 @@ function pruneRestoredDeletions() {
   for (const elSection of relatedSections()) {
     spliceRemovedItems({
       elSection,
-      removedVideoIds: deletedVideoIds
+      removedVideoIds: tracking.deletedVideoIds
     });
   }
 }
 
 function observeRestores() {
   const elResults = document.querySelector(RELATED_RESULTS_SELECTOR);
-  if (restoreObserver || !elResults) {
+  if (tracking.restoreObserver || !elResults) {
     return;
   }
 
-  restoreObserver = new MutationObserver(pruneRestoredDeletions);
-  restoreObserver.observe(elResults, {
+  tracking.restoreObserver = new MutationObserver(pruneRestoredDeletions);
+  tracking.restoreObserver.observe(elResults, {
     childList: true,
     subtree: true
   });
@@ -160,7 +183,8 @@ function observeRestores() {
 async function removeFromSection({ elSection, removedVideoIds }: SectionRemovalParams) {
   const elLockups = relatedLockupElements(elSection);
   const elRemoved = elLockups.filter(elLockup => removedVideoIds.has(videoIdFromRelatedLockup(elLockup) ?? ""));
-  const isAnimated = isAnimationsEnabled() && elRemoved.some(elLockup => isInViewport(elLockup));
+  // A hidden tab draws no frames, so waiting for one would hold up every later write.
+  const isAnimated = isAnimationsEnabled() && !document.hidden && elRemoved.some(elLockup => isInViewport(elLockup));
   if (!isAnimated) {
     spliceRemovedItems({
       elSection,
@@ -188,26 +212,27 @@ async function removeFromSection({ elSection, removedVideoIds }: SectionRemovalP
   dissolveRemovalGhosts(ghosts);
 }
 
-export async function pruneDeletedRelated(freshVideoIds: Set<string>) {
+export async function removeDeletedRelated(removedVideoIds: Set<string>) {
   pruneRestoredDeletions();
-  const removedVideoIds = await probeDeletedVideoIds(collectProbeCandidates(freshVideoIds));
+
   if (removedVideoIds.size === 0) {
     return;
   }
 
   for (const videoId of removedVideoIds) {
-    deletedVideoIds.add(videoId);
+    tracking.deletedVideoIds.add(videoId);
   }
   // A list restored from a chip cache is that very array, so the live section goes first, through
   // Polymer: cutting the cache first would drop the item under the renderer and leave its tile painted.
-  await Promise.all(
-    relatedSections().map(elSection =>
-      removeFromSection({
-        elSection,
-        removedVideoIds
-      })
-    )
+  // Every section is spliced by the time the calls return, and only the glide is waited for, so a chip
+  // picked meanwhile already finds a clean cache.
+  const removals = relatedSections().map(elSection =>
+    removeFromSection({
+      elSection,
+      removedVideoIds
+    })
   );
   cutFromChipCaches(removedVideoIds);
   observeRestores();
+  await Promise.all(removals);
 }

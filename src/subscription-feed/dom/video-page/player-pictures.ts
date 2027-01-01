@@ -1,6 +1,6 @@
 import { isVideoElement } from "@/shared/dom-guards";
 import { crossfadeBackgroundImage, fetchChangedThumbnailBytes } from "@/subscription-feed/dom/update/thumbnail";
-import { pageSignal } from "@/subscription-feed/page-signal";
+import type { Prettify } from "@/subscription-feed/types/prettify";
 
 // The player paints its pictures - the poster shown before playback starts, the suggestions on its end
 // screen - as CSS backgrounds under URLs that never change when a creator replaces the thumbnail. So the
@@ -17,7 +17,27 @@ export enum PlayerMode {
   Ended = "ended-mode"
 }
 
-const sourceUrlByObjectUrl = new Map<string, string>();
+interface PaintedBytes {
+  sourceUrl: string;
+  pictureRef: WeakRef<HTMLElement>;
+}
+
+const paintedBytesByObjectUrl = new Map<string, PaintedBytes>();
+
+function backgroundUrl(elImage: HTMLElement | undefined) {
+  return BACKGROUND_URL_PATTERN.exec(elImage?.style.backgroundImage ?? "")?.[1] ?? "";
+}
+
+// Frees the bytes of every picture that has been replaced since. The player puts a detached end screen
+// back as it was, so a picture counts as gone only once it shows something else or no longer exists.
+export function releaseReplacedPictures() {
+  for (const [objectUrl, { pictureRef }] of paintedBytesByObjectUrl) {
+    if (backgroundUrl(pictureRef.deref()) !== objectUrl) {
+      paintedBytesByObjectUrl.delete(objectUrl);
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+}
 
 export function findPlayer() {
   return document.querySelector<HTMLElement>(PLAYER_SELECTOR);
@@ -33,19 +53,24 @@ export function isMainPlayerVideo(target: EventTarget | null) {
 }
 
 export function paintedBackgroundUrl(elImage: HTMLElement) {
-  const painted = BACKGROUND_URL_PATTERN.exec(elImage.style.backgroundImage)?.[1] ?? "";
-  return sourceUrlByObjectUrl.get(painted) ?? painted;
+  const painted = backgroundUrl(elImage);
+  return paintedBytesByObjectUrl.get(painted)?.sourceUrl ?? painted;
 }
 
-export async function refreshPlayerPicture(elImage: HTMLElement) {
+type RefreshPlayerPictureParams = Prettify<{
+  elImage: HTMLElement;
+  signal: AbortSignal;
+}>;
+
+export async function refreshPlayerPicture({ elImage, signal }: RefreshPlayerPictureParams) {
   const url = paintedBackgroundUrl(elImage);
   const buffer = url
     ? await fetchChangedThumbnailBytes({
         url,
-        signal: pageSignal
+        signal
       })
     : null;
-  if (!buffer) {
+  if (!buffer || signal.aborted) {
     return;
   }
 
@@ -53,24 +78,31 @@ export async function refreshPlayerPicture(elImage: HTMLElement) {
   const isPainted = await crossfadeBackgroundImage({
     elImage,
     src: objectUrl,
-    isStillShown: () => paintedBackgroundUrl(elImage) === url
+    // The player moves the same elements on to the next video's pictures.
+    isStillShown: () => !signal.aborted && paintedBackgroundUrl(elImage) === url
   });
   if (!isPainted) {
     URL.revokeObjectURL(objectUrl);
     return;
   }
 
-  sourceUrlByObjectUrl.set(objectUrl, url);
+  paintedBytesByObjectUrl.set(objectUrl, {
+    sourceUrl: url,
+    pictureRef: new WeakRef(elImage)
+  });
 }
 
 // Before playback starts the player shows the video's thumbnail as its poster.
-export async function refreshUnstartedPlayerThumbnail() {
+export async function refreshUnstartedPlayerThumbnail(signal: AbortSignal) {
   if (!isPlayerInMode(PlayerMode.Unstarted, PlayerMode.Cued)) {
     return;
   }
 
   const elImage = findPlayer()?.querySelector<HTMLElement>(CUED_THUMBNAIL_SELECTOR);
   if (elImage?.checkVisibility()) {
-    await refreshPlayerPicture(elImage);
+    await refreshPlayerPicture({
+      elImage,
+      signal
+    });
   }
 }
