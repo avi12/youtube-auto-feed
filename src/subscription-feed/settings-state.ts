@@ -1,32 +1,49 @@
-import { defaultSettings, feedSettingsSchema } from "@/shared/settings";
+import { createCell } from "@/shared/reactivity/cell";
+import { defaultSettings, type FeedSettings, feedSettingsSchema, SETTING_NAMES } from "@/shared/settings";
 import { settingsMessenger } from "@/shared/settings-messaging";
 
-let currentSettings = defaultSettings();
+export const settings = createCell<FeedSettings>(defaultSettings());
+let changedAt = 0;
 
 export function isExtensionEnabled() {
-  return currentSettings.isExtensionEnabled;
+  return settings.get().isExtensionEnabled;
 }
 
 export function isAnimationsEnabled() {
-  return currentSettings.isAnimationsEnabled;
+  return settings.get().isAnimationsEnabled;
 }
 
 export function isVideoPageUpdatesEnabled() {
-  return currentSettings.isVideoPageUpdatesEnabled;
+  return settings.get().isVideoPageUpdatesEnabled;
 }
 
-export function initSettingsClient(onChange?: () => void) {
-  function applySettings({ data }: { data: unknown }) {
-    const parsed = feedSettingsSchema.safeParse(data);
-    if (parsed.success) {
-      currentSettings = parsed.data;
-      onChange?.();
-    }
-  }
+export function settingsChangedAt() {
+  return changedAt;
+}
 
-  settingsMessenger.onMessage("settingsChanged", applySettings);
+function applySettings(data: unknown) {
+  const parsed = feedSettingsSchema.safeParse(data);
+  const isChanged = parsed.success && SETTING_NAMES.some(name => parsed.data[name] !== settings.get()[name]);
+  if (isChanged) {
+    changedAt = Date.now();
+    settings.set(parsed.data);
+  }
+}
+
+export function initSettingsClient() {
+  let isPushReceived = false;
+
+  settingsMessenger.onMessage("settingsChanged", ({ data }) => {
+    isPushReceived = true;
+    applySettings(data);
+  });
+  // The answer was read before any change pushed since, so a push outranks it
   settingsMessenger
     .sendMessage("getSettings")
-    .then(data => applySettings({ data }))
+    .then(data => {
+      if (!isPushReceived) {
+        applySettings(data);
+      }
+    })
     .catch(() => {});
 }

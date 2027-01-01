@@ -1,7 +1,7 @@
 import { z } from "@/shared/zod";
 import { createGuard } from "@/shared/zod-guard";
 import { pageSignal } from "@/subscription-feed/page-signal";
-import { POLL_INTERVAL_MS } from "@/subscription-feed/polling/polling-state";
+import { POLL_INTERVAL_MS } from "@/subscription-feed/polling/cadence";
 import { isExtensionEnabled } from "@/subscription-feed/settings-state";
 import { isOnSubscriptionsPage } from "@/subscription-feed/utils/subscriptions-page";
 import { fetchSubscriptionsBrowse } from "@/subscription-feed/youtube-api/innertube-browse";

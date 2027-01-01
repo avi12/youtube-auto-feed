@@ -3,17 +3,18 @@ import { absenceCountByVideoId } from "@/subscription-feed/dom/mirror/mirror-con
 import { badgeExpiryByVideoId, seenVideoIds } from "@/subscription-feed/dom/new-badge/new-badge";
 import { GRID_ITEM_SELECTOR } from "@/subscription-feed/dom/selectors";
 import { reconcileVisibleThumbnails } from "@/subscription-feed/dom/update/thumbnail-content-watch";
-import { pageSignal } from "@/subscription-feed/page-signal";
+import { settings } from "@/subscription-feed/settings-state";
 import { thumbnailPictureKey } from "@/subscription-feed/utils/thumbnail-change";
 import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 import { readTilePicture, startBlankThumbnailDetector } from "./blank-detector";
-import { handleBrowseResponse } from "./polling-apply";
-import { fetchFreshVideos, handleSubscriptionChange, pollMetadata } from "./polling-fetch";
-import { handleNavigation, handleSettingsChange } from "./polling-lifecycle";
-import { clearPolling, restartPolling } from "./polling-schedule";
-import { state } from "./polling-state";
-import { pollVideoPage } from "./polling-video";
+import { handleBrowseResponse, refreshFeed } from "./feed-apply";
+import { handleSubscriptionChange, isPollingPaused } from "./feed-monitor";
+import { announcedFeed, feedSession, pendingSubscriptionChange } from "./feed-session";
+import { refreshOtherPage } from "./other-page-monitor";
+import { thumbnailContentHashes } from "./thumbnail-watch";
+import { pollVideoPage } from "./video-page-monitor";
+import { beginVisit, isTabVisible, visit } from "./visit";
 
 declare global {
   var __ytafDebug: ReturnType<typeof createDevBridge> | undefined;
@@ -29,36 +30,54 @@ function inspectVideo(videoId: string) {
   const dataUrl = picture?.dataUrl ?? "";
   const paintedSrc = picture?.paintedSrc ?? null;
   return {
-    snapshot: state.lastSnapshot.get(videoId),
+    snapshot: feedSession.get()?.snapshots.get(videoId),
     isInDom: !!elItem,
     dataUrl,
     paintedSrc,
     paintedWidth: picture?.elImg?.naturalWidth ?? null,
     isPaintedStale: !!paintedSrc && thumbnailPictureKey(paintedSrc) !== thumbnailPictureKey(dataUrl),
-    contentHash: state.thumbnailContentHashes.get(dataUrl) ?? null,
+    contentHash: thumbnailContentHashes.get(dataUrl) ?? null,
     absenceCount: absenceCountByVideoId.get(videoId) ?? 0
   };
 }
 
+const { signal: bridgeSignal } = new AbortController();
+
+async function refreshFeedNow() {
+  const session = feedSession.get();
+  if (session?.isReady.get()) {
+    await refreshFeed({
+      session,
+      signal: session.signal
+    });
+  }
+}
+
 function createDevBridge() {
   return {
-    pausePolling: clearPolling,
-    resumePolling: restartPolling,
-    fetchFreshVideos,
-    metadataPoll: pollMetadata,
-    videoPagePoll: pollVideoPage,
+    pausePolling: () => isPollingPaused.set(true),
+    resumePolling: () => isPollingPaused.set(false),
+    fetchFreshVideos: refreshFeedNow,
+    metadataPoll: () => refreshOtherPage(bridgeSignal),
+    videoPagePoll: () => pollVideoPage(bridgeSignal),
     watchThumbnails: () =>
       reconcileVisibleThumbnails({
-        contentHashes: state.thumbnailContentHashes,
-        signal: pageSignal
+        contentHashes: thumbnailContentHashes,
+        signal: bridgeSignal
       }),
-    snapshot: (videoId: string) => state.lastSnapshot.get(videoId),
+    snapshot: (videoId: string) => feedSession.get()?.snapshots.get(videoId),
     inspect: inspectVideo,
-    state,
+    state: {
+      visit,
+      isTabVisible,
+      settings,
+      feedSession,
+      announcedFeed,
+      pendingSubscriptionChange
+    },
     context: {
       handleBrowseResponse,
-      handleNavigation,
-      handleSettingsChange,
+      handleNavigation: beginVisit,
       handleSubscriptionChange
     },
     absenceCountByVideoId,
