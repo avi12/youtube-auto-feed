@@ -108,6 +108,7 @@ async function applyRelatedTileUpdate(update: ApplyRelatedTileUpdateParams) {
     ...update,
     elImg: isThumbnailUrlChanged(update) ? findThumbnailImg(elLockup) : null,
     refs: collectLockupTextElements(elLockup),
+    isStillShown: () => videoIdFromRelatedLockup(elLockup) === fresh.videoId,
     mutateModel(isContentImagePreserved) {
       mutateLockupViewModelInPlace({
         existing: lockup,

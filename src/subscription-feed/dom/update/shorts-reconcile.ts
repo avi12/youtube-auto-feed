@@ -44,27 +44,26 @@ async function reconcileShortsTile({ elItem, fresh }: ReconcileShortsTileParams)
         status: fresh.status
       }
     });
-  if (isPictureStale) {
-    await crossfadeThumbnail({
-      elImg,
-      src: freshUrl
+  if (textElements.length > 0) {
+    applyWithDissolve({
+      // Off-screen tiles still get the corrected text, just without animating something nobody looks at.
+      elements: isInViewport(elItem) ? textElements : [],
+      apply() {
+        applyItemTexts({
+          elItem,
+          fresh
+        });
+      }
     });
   }
 
-  if (textElements.length === 0) {
-    return;
+  if (isPictureStale) {
+    await crossfadeThumbnail({
+      elImg,
+      src: freshUrl,
+      isStillShown: () => videoIdFromElement(elItem) === fresh.videoId
+    });
   }
-
-  applyWithDissolve({
-    // Off-screen tiles still get the corrected text, just without animating something nobody looks at.
-    elements: isInViewport(elItem) ? textElements : [],
-    apply() {
-      applyItemTexts({
-        elItem,
-        fresh
-      });
-    }
-  });
 }
 
 export function reconcileShortsMetadata(freshSnapshots: Prettify<VideoSnapshot>[]) {

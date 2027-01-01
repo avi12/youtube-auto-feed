@@ -3,6 +3,7 @@ import { absenceCountByVideoId } from "@/subscription-feed/dom/mirror/mirror-con
 import { badgeExpiryByVideoId, seenVideoIds } from "@/subscription-feed/dom/new-badge/new-badge";
 import { GRID_ITEM_SELECTOR } from "@/subscription-feed/dom/selectors";
 import { reconcileVisibleThumbnails } from "@/subscription-feed/dom/update/thumbnail-content-watch";
+import { pageSignal } from "@/subscription-feed/page-signal";
 import { thumbnailPictureKey } from "@/subscription-feed/utils/thumbnail-change";
 import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
@@ -46,7 +47,11 @@ function createDevBridge() {
     fetchFreshVideos,
     metadataPoll: pollMetadata,
     videoPagePoll: pollVideoPage,
-    watchThumbnails: () => reconcileVisibleThumbnails({ contentHashes: state.thumbnailContentHashes }),
+    watchThumbnails: () =>
+      reconcileVisibleThumbnails({
+        contentHashes: state.thumbnailContentHashes,
+        signal: pageSignal
+      }),
     snapshot: (videoId: string) => state.lastSnapshot.get(videoId),
     inspect: inspectVideo,
     state,

@@ -1,8 +1,9 @@
 import { contentFromTile } from "@/subscription-feed/dom/rich-item";
 import { CHANNEL_TRAILER_SELECTOR, LOCKUP_SELECTOR } from "@/subscription-feed/dom/selectors";
 import type { Prettify } from "@/subscription-feed/types/prettify";
-import type { SnapshotPair } from "@/subscription-feed/types/video";
+import type { SnapshotPair, VideoSnapshot } from "@/subscription-feed/types/video";
 import { isThumbnailPictureChanged, isThumbnailUrlChanged } from "@/subscription-feed/utils/thumbnail-change";
+import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
 import { applyWithDissolve } from "./dissolve";
 import {
@@ -32,72 +33,114 @@ type PatchLockupParams = Prettify<
   SnapshotPair & {
     elImg: HTMLImageElement | null;
     refs: ReturnType<typeof collectLockupTextElements>;
+    isStillShown: () => boolean;
     mutateModel: (isContentImagePreserved: boolean) => void;
     repaint: () => void;
   }
 >;
 
 // Changes a lockup where it stands: its text pulses, its thumbnail crossfades, and the model behind it
-// follows without a repaint. Only YouTube paints the watch-progress bar, so a change to that asks for one.
-export async function patchLockup({ elImg, refs, previous, fresh, mutateModel, repaint }: PatchLockupParams) {
-  const textElements = changingLockupTextElements({
-    refs,
-    fresh
-  });
-  const isThumbnailSwapped =
-    !!elImg &&
-    (await crossfadeChangedThumbnail({
-      elImg,
-      previous,
-      fresh
-    }));
+// follows without a repaint. Only YouTube paints the watch-progress bar, so a change to that asks for one,
+// after the crossfade: a repaint paints the fresh picture at once.
+//
+// Text and model are written before anything is waited for, so updates land in the order they were made.
+// Only painting is left for after the picture has loaded, and it checks the tile again.
+export async function patchLockup({
+  elImg,
+  refs,
+  previous,
+  fresh,
+  isStillShown,
+  mutateModel,
+  repaint
+}: PatchLockupParams) {
   applyWithDissolve({
-    elements: textElements,
+    elements: changingLockupTextElements({
+      refs,
+      fresh
+    }),
     apply() {
       applyLockupTextChanges({
         refs,
         fresh
       });
-      mutateModel(!isThumbnailSwapped);
+      mutateModel(elImg === null);
     }
   });
 
-  if (previous.watchProgressPercent !== fresh.watchProgressPercent) {
+  if (elImg) {
+    await crossfadeChangedThumbnail({
+      elImg,
+      previous,
+      fresh,
+      isStillShown
+    });
+  }
+
+  const isRepaintNeeded = previous.watchProgressPercent !== fresh.watchProgressPercent && isStillShown();
+  if (isRepaintNeeded) {
     repaint();
   }
 }
 
-// Every tile that is not a lockup: shorts and the legacy renderers.
+const latestFreshByTile = new WeakMap<HTMLElement, VideoSnapshot>();
+
+function isShowingVideo({ elItem, fresh }: Pick<TileUpdate, "elItem" | "fresh">) {
+  return videoIdFromElement(elItem) === fresh.videoId;
+}
+
+// Every tile that is not a lockup: shorts and the legacy renderers. Writing a legacy renderer's model
+// repaints it, so the model keeps the old picture until the fresh one has been crossfaded in.
 async function patchItem({ elItem, elImg, previous, fresh }: Prettify<TileUpdate & Pick<PatchLockupParams, "elImg">>) {
+  latestFreshByTile.set(elItem, fresh);
   const textElements = changingItemTextElements({
     elItem,
     fresh
   });
+  if (textElements.length > 0) {
+    applyWithDissolve({
+      elements: textElements,
+      apply() {
+        applyItemTexts({
+          elItem,
+          fresh
+        });
+        syncModelCopies({
+          fresh,
+          isContentImagePreserveForced: true
+        });
+      }
+    });
+  }
+
   const isThumbnailSwapped =
     !!elImg &&
     (await crossfadeChangedThumbnail({
       elImg,
       previous,
-      fresh
+      fresh,
+      isStillShown: () =>
+        isShowingVideo({
+          elItem,
+          fresh
+        })
     }));
-  const isTileChanged = textElements.length > 0 || isThumbnailSwapped;
-  if (!isTileChanged) {
-    return;
+  // A video that moved to another tile meanwhile is painted there from the model, which then needs the fresh
+  // picture. A later update may have changed the text since, so the model takes its values, not these.
+  const isTileReused =
+    !!elImg &&
+    !isShowingVideo({
+      elItem,
+      fresh
+    });
+  const latestFresh = latestFreshByTile.get(elItem);
+  const isModelPictureDue = (isThumbnailSwapped || isTileReused) && latestFresh?.thumbnailUrl === fresh.thumbnailUrl;
+  if (isModelPictureDue) {
+    syncModelCopies({
+      fresh: latestFresh,
+      isContentImagePreserveForced: false
+    });
   }
-
-  applyWithDissolve({
-    elements: textElements,
-    apply() {
-      applyItemTexts({
-        elItem,
-        fresh
-      });
-      syncModelCopies({
-        fresh,
-        isContentImagePreserveForced: !isThumbnailSwapped
-      });
-    }
-  });
 }
 
 // Patches the text nodes and the <img> of a tile, whatever its renderer, to avoid thumbnail flicker and
@@ -135,6 +178,7 @@ async function applyTargetedUpdate(update: Prettify<TileUpdate>) {
     ...update,
     elImg,
     refs,
+    isStillShown: () => isShowingVideo(update),
     mutateModel(isContentImagePreserved) {
       mutateLockupModel({
         elItem,

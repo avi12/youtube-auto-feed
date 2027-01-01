@@ -19,6 +19,8 @@ import {
 import { thumbnailSchema } from "@/subscription-feed/youtube-api/schemas-renderers";
 
 import { mergeLockupViewModel, mutateLockupViewModelInPlace } from "./lockup-mutate-in-place";
+import { createPictureClaim } from "./picture-claim";
+import { findThumbnailImg } from "./thumbnail-locate";
 import { lockupWithWatchProgress } from "./watch-progress";
 
 // A video's data lives on its tile and again in the model behind it: the rich grid root, one or more
@@ -217,6 +219,12 @@ type RebuildTileParams = Prettify<{
 // Full rebuild: YouTube re-renders the tile from the fresh renderer, and every model copy follows.
 export function rebuildTile({ elItem, fresh, isContentImagePreserveForced = false }: RebuildTileParams) {
   const { rawRenderer } = fresh;
+  // YouTube is about to paint the fresh picture, so one still being crossfaded in is out of date.
+  const elImg = findThumbnailImg(elItem);
+  if (elImg) {
+    createPictureClaim(elImg)();
+  }
+
   const content = contentFromTile(elItem);
   const slot =
     content &&

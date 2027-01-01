@@ -1,5 +1,6 @@
 import { isVideoElement } from "@/shared/dom-guards";
 import { crossfadeBackgroundImage, fetchChangedThumbnailBytes } from "@/subscription-feed/dom/update/thumbnail";
+import { pageSignal } from "@/subscription-feed/page-signal";
 
 // The player paints its pictures - the poster shown before playback starts, the suggestions on its end
 // screen - as CSS backgrounds under URLs that never change when a creator replaces the thumbnail. So the
@@ -38,7 +39,12 @@ export function paintedBackgroundUrl(elImage: HTMLElement) {
 
 export async function refreshPlayerPicture(elImage: HTMLElement) {
   const url = paintedBackgroundUrl(elImage);
-  const buffer = url ? await fetchChangedThumbnailBytes(url) : null;
+  const buffer = url
+    ? await fetchChangedThumbnailBytes({
+        url,
+        signal: pageSignal
+      })
+    : null;
   if (!buffer) {
     return;
   }
@@ -46,7 +52,8 @@ export async function refreshPlayerPicture(elImage: HTMLElement) {
   const objectUrl = URL.createObjectURL(new Blob([buffer]));
   const isPainted = await crossfadeBackgroundImage({
     elImage,
-    src: objectUrl
+    src: objectUrl,
+    isStillShown: () => paintedBackgroundUrl(elImage) === url
   });
   if (!isPainted) {
     URL.revokeObjectURL(objectUrl);

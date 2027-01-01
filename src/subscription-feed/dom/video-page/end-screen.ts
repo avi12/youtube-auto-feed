@@ -151,7 +151,8 @@ async function refreshEndScreenTile({ elTile, elImage, layout, shownVersions, fr
   if (isPictureMoved) {
     await crossfadeBackgroundImage({
       elImage,
-      src: fresh.thumbnailUrl
+      src: fresh.thumbnailUrl,
+      isStillShown: () => elImage.isConnected
     });
   }
 }

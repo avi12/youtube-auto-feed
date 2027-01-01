@@ -58,7 +58,10 @@ export async function pollMetadata() {
   // A/B-tested thumbnails swap the served picture under a stable feed URL, so the URL-keyed metadata
   // diff never sees them. This periodic content check catches those variant swaps on visible tiles.
   if (claimThumbnailWatch()) {
-    await reconcileVisibleThumbnails({ contentHashes: state.thumbnailContentHashes }).catch(() => {});
+    await reconcileVisibleThumbnails({
+      contentHashes: state.thumbnailContentHashes,
+      signal: pageSignal
+    }).catch(() => {});
   }
 }
 
