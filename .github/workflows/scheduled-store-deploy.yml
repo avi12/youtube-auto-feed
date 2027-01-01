@@ -65,15 +65,15 @@ jobs:
       # One store per step, so a store that refuses (an expired Opera session, say) does not stop the others
       - name: Publish to the Chrome Web Store
         if: ${{ !cancelled() }}
-        run: bunx web-ext-deploy@1.1.4 env --publish-only chrome $DRY_RUN_FLAG
+        run: bunx web-ext-deploy@1.1.5 env --publish-only chrome $DRY_RUN_FLAG
 
       - name: Publish to Firefox Add-ons
         if: ${{ !cancelled() }}
-        run: bunx web-ext-deploy@1.1.4 env --publish-only firefox --firefox-changelog "$CHANGELOG" $DRY_RUN_FLAG
+        run: bunx web-ext-deploy@1.1.5 env --publish-only firefox --firefox-changelog "$CHANGELOG" $DRY_RUN_FLAG
 
       - name: Publish to Opera Add-ons
         if: ${{ !cancelled() }}
-        run: bunx web-ext-deploy@1.1.4 env --publish-only opera --opera-changelog "$CHANGELOG" $DRY_RUN_FLAG
+        run: bunx web-ext-deploy@1.1.5 env --publish-only opera --opera-changelog "$CHANGELOG" $DRY_RUN_FLAG
 
       - name: Disable this schedule after a full deploy
         if: ${{ github.event_name == 'schedule' && success() }}
