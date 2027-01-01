@@ -2,6 +2,7 @@ import { isElement } from "@/shared/dom-guards";
 import { readFeedGrid } from "@/subscription-feed/dom/feed-grid";
 import { videoIdFromRichItem } from "@/subscription-feed/dom/rich-item";
 import { RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/selectors";
+import { PageWrite, pageWrites } from "@/subscription-feed/page-writes";
 import {
   type InnerTubeRichGridItem,
   LockupBadgePosition,
@@ -221,7 +222,14 @@ function dismissBadgeOfPressedVideo(event: Event) {
     return;
   }
 
-  repaintNewBadges();
+  // A feed write already under way may still carry the badge, so the repaint comes after it. It belongs to no
+  // page visit: it only ever brings the grid in line with the marked-video map.
+  pageWrites
+    .enqueue({
+      key: PageWrite.Badge,
+      run: repaintNewBadges
+    })
+    .catch(() => {});
 }
 
 export function startNewBadgeDismissal() {

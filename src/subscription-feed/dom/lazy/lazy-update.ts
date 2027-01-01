@@ -1,4 +1,5 @@
 import { applyUpdateUnlessHovered, type TileUpdate } from "@/subscription-feed/dom/update/apply-targeted";
+import { PageWrite, pageWrites } from "@/subscription-feed/page-writes";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
 
@@ -8,21 +9,39 @@ const LAZY_UPDATE_ROOT_MARGIN_PX = 300;
 // Updates of off-screen tiles, applied once the tile scrolls near. A batch waits for an idle moment, so
 // scrolling stays smooth.
 const pendingUpdates = new Map<Element, Prettify<TileUpdate>>();
-const dueUpdates: Prettify<TileUpdate>[] = [];
+const dueUpdates = new Map<Element, Prettify<TileUpdate>>();
 let intersectionObserver: IntersectionObserver | undefined;
 
 function flushDueUpdates() {
-  for (const update of dueUpdates.splice(0)) {
-    // An update held off by hover is safe to drop: the poll kept the previous snapshot for deferred
-    // videos, so the change re-detects and re-schedules on the next poll.
-    applyUpdateUnlessHovered(update);
+  const updates = [...dueUpdates.values()];
+  dueUpdates.clear();
+  for (const update of updates) {
+    // An update for a reused tile, or one held off by hover, is safe to drop: the poll kept the previous
+    // snapshot for deferred videos, so the change re-detects and re-schedules on the next poll.
+    if (isShowingUpdatedVideo(update)) {
+      applyUpdateUnlessHovered(update);
+    }
   }
+}
+
+// The task takes every due update, so a batch replaced while it waits is not lost.
+function queueDueUpdates() {
+  pageWrites
+    .enqueue({
+      key: PageWrite.LazyTiles,
+      run: flushDueUpdates
+    })
+    .catch(() => {});
+}
+
+// YouTube may have reused the tile for another video since the update was scheduled.
+function isShowingUpdatedVideo({ elItem, fresh }: Prettify<TileUpdate>) {
+  return videoIdFromElement(elItem) === fresh.videoId;
 }
 
 function collectDueUpdates(entries: IntersectionObserverEntry[]) {
   for (const { isIntersecting, target } of entries) {
-    const videoId = isIntersecting && videoIdFromElement(target);
-    if (!videoId) {
+    if (!isIntersecting) {
       continue;
     }
 
@@ -30,14 +49,13 @@ function collectDueUpdates(entries: IntersectionObserverEntry[]) {
     const pending = pendingUpdates.get(target);
     pendingUpdates.delete(target);
 
-    // YouTube may have reused the tile for another video since the update was scheduled.
-    if (pending?.fresh.videoId === videoId) {
-      dueUpdates.push(pending);
+    if (pending) {
+      dueUpdates.set(target, pending);
     }
   }
 
-  if (dueUpdates.length > 0) {
-    requestIdleCallback(flushDueUpdates, { timeout: IDLE_CALLBACK_TIMEOUT_MS });
+  if (dueUpdates.size > 0) {
+    requestIdleCallback(queueDueUpdates, { timeout: IDLE_CALLBACK_TIMEOUT_MS });
   }
 }
 
@@ -56,8 +74,15 @@ export function scheduleLazyUpdate({ elItem, fresh, previous }: Prettify<TileUpd
   intersectionObserver.observe(elItem);
 }
 
+// A newer update is being applied to the tile directly, so an older one must not land after it.
+export function cancelLazyUpdate(elItem: HTMLElement) {
+  pendingUpdates.delete(elItem);
+  dueUpdates.delete(elItem);
+  intersectionObserver?.unobserve(elItem);
+}
+
 export function resetLazyUpdates() {
   pendingUpdates.clear();
-  dueUpdates.length = 0;
+  dueUpdates.clear();
   intersectionObserver?.disconnect();
 }

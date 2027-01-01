@@ -1,5 +1,5 @@
 import { isInViewport } from "@/subscription-feed/dom/animations";
-import { scheduleLazyUpdate } from "@/subscription-feed/dom/lazy/lazy-update";
+import { cancelLazyUpdate, scheduleLazyUpdate } from "@/subscription-feed/dom/lazy/lazy-update";
 import { CHANNEL_TRAILER_SELECTOR, GRID_VIDEO_SELECTOR, RICH_ITEM_SELECTOR } from "@/subscription-feed/dom/selectors";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { SnapshotPair } from "@/subscription-feed/types/video";
@@ -22,6 +22,7 @@ function videoElementsById() {
 
 function applyOrScheduleUpdate(update: Prettify<TileUpdate>) {
   if (isInViewport(update.elItem)) {
+    cancelLazyUpdate(update.elItem);
     return applyUpdateUnlessHovered(update);
   }
 
