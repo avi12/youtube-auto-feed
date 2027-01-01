@@ -20,6 +20,8 @@ import { glideToRest, isInGlide, pinAtOffset, waitForGlide } from "./mirror-glid
 // every frame until the tile has settled.
 
 type OpenMenu = Prettify<{
+  /** Stays the same while this menu is open, however often it is lined up again */
+  opening: symbol;
   elDropdown: IronDropdownElement;
   elAnchor: Element;
   elItem: HTMLElement;
@@ -28,7 +30,7 @@ type OpenMenu = Prettify<{
 }>;
 
 let openMenu: OpenMenu | null = null;
-let isFollowingThroughResize = false;
+let followedOpening: symbol | null = null;
 
 function recordOpenedMenu(event: Event) {
   const [elDropdown] = event.composedPath();
@@ -50,6 +52,7 @@ function recordOpenedMenu(event: Event) {
   }
 
   openMenu = {
+    opening: Symbol(videoId),
     elDropdown,
     elAnchor,
     elItem,
@@ -64,6 +67,11 @@ function trackedOpenMenu() {
   const isTracked =
     isExtensionEnabled() && !!openMenu?.elDropdown.opened && openMenu.elDropdown.positionTarget === openMenu.elAnchor;
   return isTracked ? openMenu : null;
+}
+
+// Asked after every wait: by then the viewer may have closed the menu and opened another in the same dropdown.
+function isStillOpen(opening: symbol) {
+  return trackedOpenMenu()?.opening === opening;
 }
 
 function distanceBetweenCenters({ left, right }: { left: DOMRect; right: DOMRect }) {
@@ -164,6 +172,7 @@ export function alignOpenMenuToItsVideo() {
 
   const realignedRect = elDropdown.getBoundingClientRect();
   return {
+    opening: menu.opening,
     elDropdown,
     isTilePinned: pinnedTranslate !== "",
     deltaX: menuRect.left - realignedRect.left,
@@ -189,25 +198,29 @@ function reanchorOpenMenu() {
   });
 }
 
-async function followMenuThroughResize({ elDropdown, elItem }: OpenMenu) {
-  isFollowingThroughResize = true;
+async function followMenuThroughResize({ opening, elDropdown, elItem }: OpenMenu) {
+  followedOpening = opening;
   elDropdown.style.transition = "";
   elDropdown.style.translate = "";
   try {
-    while (isInGlide(elItem) && trackedOpenMenu()) {
+    while (isInGlide(elItem) && isStillOpen(opening)) {
       elDropdown.refit();
       await nextFrame();
     }
   } finally {
-    isFollowingThroughResize = false;
+    if (followedOpening === opening) {
+      followedOpening = null;
+    }
   }
 
-  reanchorOpenMenu();
+  if (isStillOpen(opening)) {
+    reanchorOpenMenu();
+  }
 }
 
 function handleResize() {
   const menu = trackedOpenMenu();
-  if (!menu || isFollowingThroughResize) {
+  if (!menu || followedOpening === menu.opening) {
     return;
   }
 
@@ -233,32 +246,54 @@ export function startOpenMenuTracking() {
   });
 }
 
+export type MenuPin = Prettify<{
+  opening: symbol;
+  elDropdown: IronDropdownElement;
+  translate: string;
+}>;
+
 // Stands the menu back where it was, so it glides along with its tile on release; a tile that jumps (one
-// outside the glide zone, or a shelf pushed down) takes its menu with it at once.
+// outside the glide zone, or a shelf pushed down) takes its menu with it at once. Returns the pin to release.
 export function pinOpenMenuToItsVideo() {
   const followed = alignOpenMenuToItsVideo();
   if (!followed?.isTilePinned) {
-    return;
+    return null;
   }
 
-  const { elDropdown, deltaX, deltaY } = followed;
-  pinAtOffset({
+  const { opening, elDropdown, deltaX, deltaY } = followed;
+  const isPinned = pinAtOffset({
     elGlider: elDropdown,
     deltaX,
     deltaY
   });
+  return isPinned
+    ? {
+        opening,
+        elDropdown,
+        translate: elDropdown.style.translate
+      }
+    : null;
 }
 
 // A resize during the glide refits the menu against its moving tile, so it is lined up once more at rest.
-export async function releaseOpenMenu() {
-  const elDropdown = openMenu?.elDropdown;
-  if (!elDropdown?.style.translate) {
+// Only the pin's own offset is ever touched: another write may have pinned the menu anew since, or another
+// extension taken the dropdown over. A menu closed or taken meanwhile just gets that offset wiped.
+export async function releaseOpenMenu(menuPin: MenuPin | null) {
+  if (!menuPin || menuPin.elDropdown.style.translate !== menuPin.translate) {
+    return;
+  }
+
+  const { opening, elDropdown } = menuPin;
+  if (!isStillOpen(opening)) {
+    elDropdown.style.transition = "";
+    elDropdown.style.translate = "";
     return;
   }
 
   glideToRest(elDropdown);
 
-  if (await waitForGlide(elDropdown)) {
+  const isReanchorDue = (await waitForGlide(elDropdown)) && isStillOpen(opening);
+  if (isReanchorDue) {
     reanchorOpenMenu();
   }
 }

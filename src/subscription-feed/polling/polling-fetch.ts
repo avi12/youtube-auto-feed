@@ -77,7 +77,7 @@ export async function applySubscriptionChange() {
   state.isSubscriptionFetchInProgress = true;
   try {
     await applyExclusively(async () => {
-      await dropUnsubscribedVideos();
+      await dropUnsubscribedVideos({ signal: pageSignal });
       cleanOrphanedGridItems();
     });
     await fetchFreshVideos();

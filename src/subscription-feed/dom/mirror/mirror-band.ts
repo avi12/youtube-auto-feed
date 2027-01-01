@@ -39,6 +39,16 @@ export function videoIdsIn(contents: RichGridItem[]) {
   return new Set(videoEntries(contents).map(entry => entry.videoId));
 }
 
+type IsSameContentsParams = Prettify<{
+  contents: RichGridItem[];
+  otherContents: RichGridItem[];
+}>;
+
+// Item by item: YouTube appends videos to the very array it already holds, so the array itself tells nothing.
+export function isSameContents({ contents, otherContents }: IsSameContentsParams) {
+  return contents.length === otherContents.length && contents.every((item, i) => item === otherContents[i]);
+}
+
 // The user just left one of the video's channels, which makes its absence from a response a real removal.
 function isFromLeftChannel(item: RichGridItem) {
   return isAnyChannelLeft() && channelIdsFromRichItem(item).some(isLeftChannel);

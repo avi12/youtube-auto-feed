@@ -1,10 +1,12 @@
+import { createSerialQueue } from "@/shared/reactivity/serial-queue";
 import { warnInDev } from "@/shared/warn-in-dev";
+import { finishAll } from "@/subscription-feed/dom/animations";
 import {
   channelIdsFromRichItem,
   isSemiSubscribedRichItem,
   videoIdFromRichItem
 } from "@/subscription-feed/dom/rich-item";
-import { pageSignal } from "@/subscription-feed/page-signal";
+import { PageWrite, pageWrites } from "@/subscription-feed/page-writes";
 import type { InnerTubeRichGridItem } from "@/subscription-feed/types/innertube";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import { fetchVideoChannel } from "@/subscription-feed/youtube-api/oembed";
@@ -32,6 +34,10 @@ import { usableShelves } from "./mirror-tiles";
 // a Short or a video missing from this poll; a present regular video is known to exist. A restriction-only
 // or transient failure leaves the video available and its channel unknown, so it is kept; insertion stays
 // Latest-only - this step never adds to a shelf.
+//
+// The lookups run beside the feed's writes, one pass at a time: a pass asked for meanwhile waits, and a newer
+// one takes its place. Only the removal they lead to is queued as a write, and it reads the shelves again.
+// Videos of a channel the user just left need no lookup, so they leave together with the Latest band's.
 
 const RESOLVED_TRUST_MS = 5 * 60 * 1000;
 const MAX_CHANNEL_LOOKUPS_PER_POLL = 16;
@@ -43,7 +49,10 @@ interface PruneBudget {
   channelLookups: number;
 }
 
+const pruneLookups = createSerialQueue<PageWrite.ShelfPrune>();
 const channelByVideoId = new Map<string, CachedVideoChannel>();
+// Lets a Short, which names no channel id, be recognized once the user leaves its channel.
+const channelIdByHandle = new Map<string, string>();
 
 // oEmbed reports a video's uploader handle and whether it still exists - a 404 means it is genuinely
 // gone. The verdict is cached for a trust window and the calls are capped per poll, so a first load of
@@ -52,9 +61,10 @@ const channelByVideoId = new Map<string, CachedVideoChannel>();
 type LookupVideoChannelParams = Prettify<{
   videoId: string;
   budget: PruneBudget;
+  signal: AbortSignal;
 }>;
 
-async function lookupVideoChannel({ videoId, budget }: LookupVideoChannelParams) {
+async function lookupVideoChannel({ videoId, budget, signal }: LookupVideoChannelParams) {
   const remembered = channelByVideoId.get(videoId);
   if (remembered && remembered.until > Date.now()) {
     return remembered;
@@ -67,13 +77,50 @@ async function lookupVideoChannel({ videoId, budget }: LookupVideoChannelParams)
   budget.channelLookups++;
   const channel = await fetchVideoChannel({
     videoId,
-    signal: pageSignal
+    signal
   });
+  // A request given up on answers like a video of an unknown channel, which is not worth remembering.
+  if (signal.aborted) {
+    return null;
+  }
+
   channelByVideoId.set(videoId, {
     ...channel,
     until: Date.now() + RESOLVED_TRUST_MS
   });
   return channel;
+}
+
+function knownChannelIds(item: RichGridItem) {
+  const channelIds = channelIdsFromRichItem(item);
+  const handle = channelByVideoId.get(videoIdFromRichItem(item) ?? "")?.handle;
+  const channelId = handle && channelIdByHandle.get(handle);
+  return channelIds.length === 0 && channelId ? [channelId] : channelIds;
+}
+
+type RemoveFromShelvesParams = Prettify<{
+  isRemoved: (item: RichGridItem) => boolean;
+  signal: AbortSignal;
+}>;
+
+async function removeFromShelves({ isRemoved, signal }: RemoveFromShelvesParams) {
+  await finishAll(
+    usableShelves().map(({ elShelf, contents }) =>
+      writeShelf({
+        elShelf,
+        currentContents: contents,
+        contents: contents.filter(item => isSemiSubscribedRichItem(item) || !isRemoved(item)),
+        signal
+      })
+    )
+  );
+}
+
+export function dropLeftChannelShelfVideos({ signal }: { signal: AbortSignal }) {
+  return removeFromShelves({
+    isRemoved: item => isEveryChannelLeft(knownChannelIds(item)),
+    signal
+  });
 }
 
 // A shelf video is removable when the user just left its channels, when it is genuinely deleted, or when none
@@ -86,19 +133,21 @@ type IsRemovableParams = Prettify<{
   isAbsent: boolean;
   subscribed: SubscribedChannels | null;
   budget: PruneBudget;
+  signal: AbortSignal;
 }>;
 
-async function isRemovable({ videoId, item, isAbsent, subscribed, budget }: IsRemovableParams) {
-  const channelIds = channelIdsFromRichItem(item);
-  if (isEveryChannelLeft(channelIds)) {
+async function isRemovable({ videoId, item, isAbsent, subscribed, budget, signal }: IsRemovableParams) {
+  if (isEveryChannelLeft(knownChannelIds(item))) {
     return true;
   }
 
+  const channelIds = channelIdsFromRichItem(item);
   const isLookupNeeded = channelIds.length === 0 || isAbsent;
   const resolved = isLookupNeeded
     ? await lookupVideoChannel({
         videoId,
-        budget
+        budget,
+        signal
       })
     : null;
   if (resolved && !resolved.isAvailable) {
@@ -127,6 +176,12 @@ async function resolveWholeSubscribedSet(apiContents: RichGridItem[]) {
     return null;
   }
 
+  for (const [channelId, handle] of subscribed) {
+    if (handle) {
+      channelIdByHandle.set(handle, channelId);
+    }
+  }
+
   const latestChannelIds = videoEntries(withoutUnsubscribedVideos(apiContents))
     .filter(({ item }) => !isSemiSubscribedRichItem(item))
     .map(({ item }) => channelIdsFromRichItem(item))
@@ -146,12 +201,36 @@ async function resolveWholeSubscribedSet(apiContents: RichGridItem[]) {
   return isComplete ? subscribed : null;
 }
 
-export async function pruneUnsubscribedShelfVideos(apiContents: RichGridItem[]) {
+type ShelfPruneParams = Prettify<{
+  apiContents: RichGridItem[];
+  signal: AbortSignal;
+}>;
+
+/** Starts a pass over the shelves in the background; safe to call from inside a page write */
+export function requestShelfPrune({ apiContents, signal }: ShelfPruneParams) {
+  pruneLookups
+    .enqueue({
+      key: PageWrite.ShelfPrune,
+      signal,
+      run: () =>
+        pruneUnsubscribedShelfVideos({
+          apiContents,
+          signal
+        })
+    })
+    .catch(() => {});
+}
+
+async function pruneUnsubscribedShelfVideos({ apiContents, signal }: ShelfPruneParams) {
   if (apiContents.length === 0 || usableShelves().length === 0) {
     return;
   }
 
   const subscribed = await resolveWholeSubscribedSet(apiContents);
+  if (signal.aborted) {
+    return;
+  }
+
   const apiVideoIds = videoIdsIn(
     apiContents.flatMap(item => [item, ...(item.richSectionRenderer?.content?.richShelfRenderer?.contents ?? [])])
   );
@@ -175,7 +254,8 @@ export async function pruneUnsubscribedShelfVideos(apiContents: RichGridItem[]) 
         item,
         isAbsent: !apiVideoIds.has(videoId),
         subscribed,
-        budget
+        budget,
+        signal
       });
       if (isVideoRemovable) {
         removableVideoIds.add(videoId);
@@ -187,13 +267,13 @@ export async function pruneUnsubscribedShelfVideos(apiContents: RichGridItem[]) 
     return;
   }
 
-  for (const { elShelf, contents } of usableShelves()) {
-    writeShelf({
-      elShelf,
-      currentContents: contents,
-      contents: contents.filter(
-        item => isSemiSubscribedRichItem(item) || !removableVideoIds.has(videoIdFromRichItem(item) ?? "")
-      )
-    }).catch(() => {});
-  }
+  await pageWrites.enqueue({
+    key: PageWrite.ShelfPrune,
+    signal,
+    run: () =>
+      removeFromShelves({
+        isRemoved: item => removableVideoIds.has(videoIdFromRichItem(item) ?? ""),
+        signal
+      })
+  });
 }

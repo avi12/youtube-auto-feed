@@ -77,8 +77,9 @@ export function dissolveRemovalGhosts(ghosts: HTMLElement[]) {
   }
 }
 
-export function clearRemovalGhosts() {
-  for (const elGhost of document.querySelectorAll(`[${REMOVAL_GHOST_ATTR}]`)) {
+// Each writer clears its own ghosts: a shelf and the grid may be reflowing at the same time.
+export function clearRemovalGhosts(ghosts: HTMLElement[]) {
+  for (const elGhost of ghosts) {
     elGhost.remove();
   }
 }

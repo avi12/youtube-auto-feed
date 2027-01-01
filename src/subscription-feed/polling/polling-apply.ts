@@ -1,6 +1,7 @@
 import { detectAndApplyMetadataChanges, withStickyWatchProgress } from "@/subscription-feed/diff/metadata-diff";
 import { cleanOrphanedGridItems } from "@/subscription-feed/dom/cleanup/orphan-cleanup";
 import { mirrorFromApi } from "@/subscription-feed/dom/mirror/mirror";
+import { pageSignal } from "@/subscription-feed/page-signal";
 import type { VideoSnapshot } from "@/subscription-feed/types/video";
 import { isOnSubscriptionsPage } from "@/subscription-feed/utils/subscriptions-page";
 import { browseResultFrom } from "@/subscription-feed/youtube-api/parse-response";
@@ -40,7 +41,8 @@ export function applyChanges({ snapshots, apiContents, hiddenVideoIds }: FeedPay
 
     await mirrorFromApi({
       apiContents,
-      hiddenVideoIds
+      hiddenVideoIds,
+      signal: pageSignal
     });
     cleanOrphanedGridItems();
     state.lastSnapshot = freshSnapshot;

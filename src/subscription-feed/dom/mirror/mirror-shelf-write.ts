@@ -5,20 +5,22 @@ import type { InnerTubeRichGridItem } from "@/subscription-feed/types/innertube"
 import type { PolymerElement } from "@/subscription-feed/types/polymer";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import { videoIdFromElement } from "@/subscription-feed/utils/video-id";
+import { isRichShelfData } from "@/subscription-feed/youtube-api/guards";
 
-import { videoIdsIn } from "./mirror-band";
+import { isSameContents, videoIdsIn } from "./mirror-band";
 import { SURVIVOR_GLIDE_CURVE } from "./mirror-constants";
-import { createRemovalGhosts, dissolveRemovalGhosts } from "./mirror-ghosts";
+import { clearRemovalGhosts, createRemovalGhosts, dissolveRemovalGhosts } from "./mirror-ghosts";
 import {
   enterTiles,
   glideToRest,
   pinAtOffset,
   pinSurvivors,
   recordPositions,
+  releaseSurvivors,
   waitGlideFrames,
   writeInFrame
 } from "./mirror-glide";
-import { alignOpenMenuToItsVideo, pinOpenMenuToItsVideo, releaseOpenMenu } from "./mirror-open-menu";
+import { alignOpenMenuToItsVideo, type MenuPin, pinOpenMenuToItsVideo, releaseOpenMenu } from "./mirror-open-menu";
 
 // Animated write inside a rich shelf: videos leave, and videos YouTube Semi-Subscribe lists join. A
 // joining tile scales into its slot like a Latest-band entrance.
@@ -68,9 +70,10 @@ type WriteShelfParams = Prettify<{
   elShelf: PolymerElement;
   currentContents: Prettify<InnerTubeRichGridItem>[];
   contents: Prettify<InnerTubeRichGridItem>[];
+  signal: AbortSignal;
 }>;
 
-export async function writeShelf({ elShelf, currentContents, contents }: WriteShelfParams) {
+export async function writeShelf({ elShelf, currentContents, contents, signal }: WriteShelfParams) {
   const currentVideoIds = videoIdsIn(currentContents);
   const videoIds = videoIdsIn(contents);
   const removedVideoIds = new Set([...currentVideoIds].filter(videoId => !videoIds.has(videoId)));
@@ -96,44 +99,72 @@ export async function writeShelf({ elShelf, currentContents, contents }: WriteSh
     return;
   }
 
+  // A grid write or YouTube itself can hand the shelf element other contents before the frame of the write.
+  const composedFrom = [...currentContents];
+  function isWriteWanted() {
+    return (
+      !signal.aborted &&
+      isRichShelfData(elShelf.data) &&
+      isSameContents({
+        contents: elShelf.data.contents ?? [],
+        otherContents: composedFrom
+      })
+    );
+  }
+
   const beforePositions = recordPositions({
     elItems: visibleShelfItems(elShelf),
     elOrigin: elContents
   });
   // Pre-hide the overflow so the tile promoted into view starts invisible and does not flash.
-  for (const elItem of hiddenShelfItems(elShelf)) {
+  const elHiddenTiles = hiddenShelfItems(elShelf);
+  for (const elItem of elHiddenTiles) {
     elItem.style.opacity = "0";
   }
 
   const ghosts = createRemovalGhosts(elRemovedTiles);
-  await writeInFrame({
-    elTarget: elShelf,
-    contents
-  });
-  const elGliders = pinSurvivors({
-    elItems: visibleShelfItems(elShelf),
-    elOrigin: elContents,
-    beforePositions
-  });
-  enterTiles(visibleItemsShowing(insertedVideoIds));
-  pinOpenMenuToItsVideo();
-
-  await nextFrame();
-
-  for (const elItem of elGliders) {
-    glideToRest(elItem);
+  let elGliders: HTMLElement[] = [];
+  let menuPin: MenuPin | null = null;
+  function releasePinned() {
+    releaseSurvivors(elGliders);
+    releaseOpenMenu(menuPin).catch(() => {});
   }
-  releaseOpenMenu().catch(() => {});
-  dissolveRemovalGhosts(ghosts);
-  await glideNewlyVisible({
-    elShelf,
-    knownVideoIds: new Set([...beforePositions.keys(), ...insertedVideoIds]),
-    slideInDistance: columnSpacing([...beforePositions.values()].map(position => position.left))
-  });
-  await waitGlideFrames(GLIDE_FRAME_BUFFER);
 
-  for (const elItem of hiddenShelfItems(elShelf)) {
-    elItem.style.opacity = "";
+  try {
+    const isWritten = await writeInFrame({
+      elTarget: elShelf,
+      contents,
+      isWriteWanted
+    });
+    if (!isWritten) {
+      return;
+    }
+
+    elGliders = pinSurvivors({
+      elItems: visibleShelfItems(elShelf),
+      elOrigin: elContents,
+      beforePositions
+    });
+    enterTiles(visibleItemsShowing(insertedVideoIds));
+    menuPin = pinOpenMenuToItsVideo();
+
+    await nextFrame();
+
+    releasePinned();
+    dissolveRemovalGhosts(ghosts);
+    await glideNewlyVisible({
+      elShelf,
+      knownVideoIds: new Set([...beforePositions.keys(), ...insertedVideoIds]),
+      slideInDistance: columnSpacing([...beforePositions.values()].map(position => position.left))
+    });
+    await waitGlideFrames(GLIDE_FRAME_BUFFER);
+  } finally {
+    releasePinned();
+    clearRemovalGhosts(ghosts);
+
+    for (const elItem of elHiddenTiles) {
+      elItem.style.opacity = "";
+    }
   }
 }
 

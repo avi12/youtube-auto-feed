@@ -1,3 +1,4 @@
+import { finishAll } from "@/subscription-feed/dom/animations";
 import { findRichItemIndex, isSemiSubscribedRichItem, videoIdFromRichItem } from "@/subscription-feed/dom/rich-item";
 import type { InnerTubeRichGridItem } from "@/subscription-feed/types/innertube";
 import type { Prettify } from "@/subscription-feed/types/prettify";
@@ -71,24 +72,28 @@ function mergeSemiSubscribedVideos({ currentContents, apiContents, hiddenVideoId
 type MirrorSemiSubscribedShelfVideosParams = Prettify<{
   apiContents: RichGridItem[];
   hiddenVideoIds: Set<string>;
+  signal: AbortSignal;
 }>;
 
-export function mirrorSemiSubscribedShelfVideos({
+export async function mirrorSemiSubscribedShelfVideos({
   apiContents,
-  hiddenVideoIds
+  hiddenVideoIds,
+  signal
 }: MirrorSemiSubscribedShelfVideosParams) {
   const unpairedApiShelves = apiContents.flatMap(item => item.richSectionRenderer?.content?.richShelfRenderer ?? []);
-  for (const { elShelf, title, contents: currentContents } of usableShelves()) {
+  const shelfWrites = usableShelves().map(({ elShelf, title, contents: currentContents }) => {
     const iApiShelf = unpairedApiShelves.findIndex(apiShelf => textFromInnerTubeText(apiShelf.title) === title);
     const [apiShelf] = iApiShelf === -1 ? [] : unpairedApiShelves.splice(iApiShelf, 1);
-    writeShelf({
+    return writeShelf({
       elShelf,
       currentContents,
       contents: mergeSemiSubscribedVideos({
         currentContents,
         apiContents: apiShelf?.contents ?? [],
         hiddenVideoIds
-      })
-    }).catch(() => {});
-  }
+      }),
+      signal
+    });
+  });
+  await finishAll(shelfWrites);
 }

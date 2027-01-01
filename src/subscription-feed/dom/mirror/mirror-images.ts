@@ -26,10 +26,15 @@ export function paintBackground({ elTarget, url }: PaintBackgroundParams) {
   elTarget.style.backgroundPosition = "center";
 }
 
+type AwaitImagesReadyParams = Prettify<{
+  imageUrls: string[];
+  signal: AbortSignal;
+}>;
+
 // A picture painted before it is decoded shows as a blank first: a new tile's while it still downloads, any
 // tile's after the tab was hidden, when the browser lets go of decoded pictures. Decode them beforehand
 // (capped) so the animation plays over real images.
-export async function awaitImagesReady(imageUrls: string[]) {
+export async function awaitImagesReady({ imageUrls, signal }: AwaitImagesReadyParams) {
   if (imageUrls.length === 0) {
     return;
   }
@@ -41,7 +46,11 @@ export async function awaitImagesReady(imageUrls: string[]) {
     })
     .catch(() => {});
 
-  for (let iFrame = 0; iFrame < NEW_THUMBNAIL_DECODE_CAP_FRAMES && !isReady; iFrame++) {
+  for (let iFrame = 0; iFrame < NEW_THUMBNAIL_DECODE_CAP_FRAMES; iFrame++) {
+    if (isReady || signal.aborted) {
+      return;
+    }
+
     await nextFrame();
   }
 }
@@ -86,12 +95,23 @@ function repaintStaleImages() {
   return correctionCount;
 }
 
-export async function repaintInsertedThumbnails(newlyInsertedIds: Set<string>) {
+type RepaintInsertedThumbnailsParams = Prettify<{
+  newlyInsertedIds: Set<string>;
+  signal: AbortSignal;
+}>;
+
+// May outlive the write it follows: each pass reads the tiles again and only points an image at the picture
+// its own tile's data names.
+export async function repaintInsertedThumbnails({ newlyInsertedIds, signal }: RepaintInsertedThumbnailsParams) {
   // Early passes must not run against a half-rendered grid.
   await awaitInsertedTiles({ newlyInsertedIds });
 
   let stableFrames = 0;
   for (let i = 0; i < THUMBNAIL_REASSERT_FRAMES_MAX && stableFrames < THUMBNAIL_STABLE_FRAMES; i++) {
+    if (signal.aborted) {
+      return;
+    }
+
     stableFrames = repaintStaleImages() === 0 ? stableFrames + 1 : 0;
     await nextFrame();
   }

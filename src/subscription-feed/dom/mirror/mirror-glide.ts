@@ -9,8 +9,6 @@ import { SURVIVOR_GLIDE_CURVE, SURVIVOR_SHIFT_MS } from "./mirror-constants";
 
 const MIN_GLIDE_PX = 1;
 const GLIDE_PROPERTY = "translate";
-const MILLISECONDS_PER_FRAME = 1000 / 60;
-const GLIDE_FRAMES = Math.ceil(SURVIVOR_SHIFT_MS / MILLISECONDS_PER_FRAME);
 
 type PinAtOffsetParams = Prettify<{
   elGlider: HTMLElement;
@@ -79,6 +77,15 @@ export function glideToRest(elGlider: HTMLElement) {
     elGlider,
     glide
   }).catch(() => {});
+}
+
+// Lets go of the tiles still held at their old slot; one already gliding is left to it.
+export function releaseSurvivors(elGliders: HTMLElement[]) {
+  for (const elGlider of elGliders) {
+    if (elGlider.style.translate !== "") {
+      glideToRest(elGlider);
+    }
+  }
 }
 
 type TilePosition = Prettify<{
@@ -193,24 +200,34 @@ export function enterTiles(elItems: HTMLElement[]) {
 type WriteInFrameParams = Prettify<{
   elTarget: PolymerElement;
   contents: Prettify<InnerTubeRichGridItem>[];
+  /** Asked right before the write: whether the page still shows what the contents were composed from */
+  isWriteWanted: () => boolean;
   onWritten?: () => void;
 }>;
 
-// Resolves in the microtask after the write, before the browser paints the rebound layout. Pinning there
-// rather than in the write's own task is what establishes the transition baseline on Firefox.
-export function writeInFrame({ elTarget, contents, onWritten }: WriteInFrameParams) {
-  return new Promise<void>(resolve =>
-    requestAnimationFrame(() => {
-      elTarget.set("data.contents", contents);
-      flushPolymerRender();
-      onWritten?.();
-      resolve();
-    })
-  );
+// Settles to whether it wrote, in the microtask after the write, before the browser paints the rebound
+// layout. Pinning there rather than in the frame's own task is what establishes the transition baseline on
+// Firefox.
+export async function writeInFrame({ elTarget, contents, isWriteWanted, onWritten }: WriteInFrameParams) {
+  await nextFrame();
+
+  if (!isWriteWanted()) {
+    return false;
+  }
+
+  elTarget.set("data.contents", contents);
+  flushPolymerRender();
+  onWritten?.();
+  return true;
 }
 
+// Timed by the clock, since a fast display runs through a glide's worth of frames before the glide is over.
 export async function waitGlideFrames(bufferFrames: number) {
-  for (let iFrame = 0; iFrame < GLIDE_FRAMES + bufferFrames; iFrame++) {
+  const glideEndTime = performance.now() + SURVIVOR_SHIFT_MS;
+  while (performance.now() < glideEndTime) {
+    await nextFrame();
+  }
+  for (let iFrame = 0; iFrame < bufferFrames; iFrame++) {
     await nextFrame();
   }
 }
