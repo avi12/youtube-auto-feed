@@ -32,7 +32,7 @@ vi.mock("@/subscription-feed/dom/video-page", () => ({
   resetVideoPageTracking: vi.fn()
 }));
 vi.mock("@/subscription-feed/dom/video-page/player-pictures", () => ({ isMainPlayerVideo: () => false }));
-vi.mock("@/subscription-feed/dom/update/thumbnail-content-watch", () => ({ THUMBNAIL_WATCH_INTERVAL_MS: 600_000 }));
+vi.mock("@/subscription-feed/dom/update/thumbnail-content-watch", () => ({}));
 vi.mock("@/subscription-feed/utils/subscriptions-page", () => ({
   isOnSubscriptionsPage: () => false,
   isOnVideoPage: () => true,

@@ -31,7 +31,6 @@ vi.mock("@/subscription-feed/dom/mirror/mirror", () => dom);
 vi.mock("@/subscription-feed/dom/cleanup/orphan-cleanup", () => ({ cleanOrphanedGridItems: vi.fn() }));
 vi.mock("@/subscription-feed/dom/query/query", () => ({ readDomSnapshot: () => new Map() }));
 vi.mock("@/subscription-feed/dom/update/thumbnail-content-watch", () => ({
-  THUMBNAIL_WATCH_INTERVAL_MS: 600_000,
   reconcileVisibleThumbnails: vi.fn(async () => {})
 }));
 vi.mock("@/subscription-feed/readiness", () => ({ isDomContentReady: () => true }));
@@ -43,8 +42,7 @@ vi.mock("@/subscription-feed/youtube-api/parse-response", () => ({
   browseResultFrom: (response: unknown) => response
 }));
 vi.mock("@/subscription-feed/diff/metadata-diff", () => ({
-  detectAndApplyMetadataChanges: () => ({ deferredVideoIds: new Set() }),
-  withStickyWatchProgress: ({ fresh }: { fresh: unknown }) => fresh
+  detectAndApplyMetadataChanges: () => new Map()
 }));
 
 const { handleBrowseResponse } = await import("./feed-apply");

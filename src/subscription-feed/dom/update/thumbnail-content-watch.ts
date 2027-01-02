@@ -22,8 +22,6 @@ import { findThumbnailImg } from "./thumbnail-locate";
 // Every step waits for the network, so a tile is checked again before it is painted: by then it may show
 // another video, or the same one under a new URL.
 
-export const THUMBNAIL_WATCH_INTERVAL_MS = 10 * 60 * 1000;
-
 interface VisibleThumbnail {
   elItem: HTMLElement;
   elImg: HTMLImageElement;

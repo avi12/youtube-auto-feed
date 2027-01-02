@@ -3,6 +3,7 @@ import { isAnimationsEnabled } from "@/subscription-feed/settings-state";
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import type { SnapshotPair } from "@/subscription-feed/types/video";
 import { isThumbnailPictureChanged } from "@/subscription-feed/utils/thumbnail-change";
+import { holdThumbnail } from "@/subscription-feed/utils/thumbnail-pace";
 
 import { createPictureClaim } from "./picture-claim";
 import { healedThumbnailUrl } from "./thumbnail-heal";
@@ -245,6 +246,8 @@ export async function crossfadeChangedThumbnail({
     }
   }
 
+  // Held from here rather than once painted, so a response arriving while it downloads cannot swap it again
+  holdThumbnail(fresh.videoId);
   return crossfadeThumbnail({
     elImg,
     src: fresh.thumbnailUrl,

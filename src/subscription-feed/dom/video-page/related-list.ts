@@ -1,3 +1,4 @@
+import { withHeldThumbnail } from "@/subscription-feed/diff/held-thumbnail";
 import { hasMetadataChange, withStickyWatchProgress } from "@/subscription-feed/diff/metadata-diff";
 import { isSwapHeldOffByHover, patchLockup } from "@/subscription-feed/dom/update/apply-targeted";
 import { mutateLockupViewModelInPlace } from "@/subscription-feed/dom/update/lockup-mutate-in-place";
@@ -145,9 +146,7 @@ export function applyRelatedUpdates(freshSnapshots: Prettify<VideoSnapshot>[]) {
   const updates: Promise<void>[] = [];
   for (const rawFresh of freshSnapshots) {
     const tile = tiles.get(rawFresh.videoId);
-    const incoming = rawFresh.rawRenderer;
-    const isPaired = !!tile && isLockupViewModel(incoming);
-    if (!isPaired) {
+    if (!tile) {
       continue;
     }
 
@@ -157,10 +156,15 @@ export function applyRelatedUpdates(freshSnapshots: Prettify<VideoSnapshot>[]) {
     }
 
     const fresh = withStickyWatchProgress({
-      fresh: rawFresh,
+      fresh: withHeldThumbnail({
+        previous,
+        fresh: rawFresh
+      }),
       previous
     });
+    const incoming = fresh.rawRenderer;
     const isUpdatable =
+      isLockupViewModel(incoming) &&
       hasMetadataChange({
         previous,
         fresh

@@ -2,6 +2,7 @@ import { isAnchorElement } from "@/shared/dom-guards";
 import { applyWithDissolve } from "@/subscription-feed/dom/update/dissolve";
 import { crossfadeBackgroundImage } from "@/subscription-feed/dom/update/thumbnail";
 import type { Prettify } from "@/subscription-feed/types/prettify";
+import { holdThumbnail, isThumbnailSwapDue } from "@/subscription-feed/utils/thumbnail-pace";
 import { videoIdFromWatchHref } from "@/subscription-feed/utils/video-id";
 import { type EndScreenVideo, endScreenVideosFromWatchNext } from "@/subscription-feed/youtube-api/parse-watch-next";
 
@@ -166,7 +167,9 @@ async function refreshEndScreenTile({
 
   const isPictureMoved =
     !!elImage && fresh.thumbnailUrl !== "" && pathOf(paintedBackgroundUrl(elImage)) !== pathOf(fresh.thumbnailUrl);
-  if (isPictureMoved) {
+  const isSwapWanted = isPictureMoved && isThumbnailSwapDue(videoId);
+  if (isSwapWanted) {
+    holdThumbnail(videoId);
     await crossfadeBackgroundImage({
       elImage,
       src: fresh.thumbnailUrl,

@@ -1,8 +1,6 @@
 import { startPoller } from "@/shared/reactivity/poller";
-import {
-  reconcileVisibleThumbnails,
-  THUMBNAIL_WATCH_INTERVAL_MS
-} from "@/subscription-feed/dom/update/thumbnail-content-watch";
+import { reconcileVisibleThumbnails } from "@/subscription-feed/dom/update/thumbnail-content-watch";
+import { THUMBNAIL_WATCH_INTERVAL_MS } from "@/subscription-feed/utils/thumbnail-pace";
 
 import { METADATA_POLL_INTERVAL_MS } from "./cadence";
 

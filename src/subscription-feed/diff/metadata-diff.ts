@@ -4,6 +4,8 @@ import { reconcileShortsMetadata } from "@/subscription-feed/dom/update/shorts-r
 import type { SnapshotPair, VideoSnapshot } from "@/subscription-feed/types/video";
 import { isThumbnailUrlChanged } from "@/subscription-feed/utils/thumbnail-change";
 
+import { withHeldThumbnail } from "./held-thumbnail";
+
 const COMPARED_FIELDS = [
   "title",
   "status",
@@ -66,43 +68,59 @@ function patchChangedVideos({ previousSnapshot, freshSnapshots }: SnapshotCompar
   };
 }
 
+function withHeldThumbnails({ previousSnapshot, freshSnapshots }: SnapshotComparison) {
+  return freshSnapshots.map(fresh => {
+    const previous = previousSnapshot.get(fresh.videoId);
+    return previous
+      ? withHeldThumbnail({
+          previous,
+          fresh
+        })
+      : fresh;
+  });
+}
+
+// Returns what every video of the response shows now, to compare the next response with.
 export function detectAndApplyMetadataChanges({ previousSnapshot, freshSnapshots }: SnapshotComparison) {
-  reconcileShortsMetadata(freshSnapshots);
+  const shownSnapshots = withHeldThumbnails({
+    previousSnapshot,
+    freshSnapshots
+  }).map(fresh =>
+    withStickyWatchProgress({
+      fresh,
+      previous: previousSnapshot.get(fresh.videoId)
+    })
+  );
+  reconcileShortsMetadata(shownSnapshots);
   const { changes, appliedVideoIds } = patchChangedVideos({
     previousSnapshot,
-    freshSnapshots: freshSnapshots.map(fresh =>
-      withStickyWatchProgress({
-        fresh,
-        previous: previousSnapshot.get(fresh.videoId)
-      })
-    )
+    freshSnapshots: shownSnapshots
   });
 
   // A deferred (off-viewport) update can be stranded when the grid reflows and rebinds videos to
   // other tile elements before it applies. Keeping the previous snapshot for those ids re-detects
   // the change on the next poll and re-schedules against the elements the video currently occupies.
-  const snapshot = new Map(previousSnapshot);
-  const deferredVideoIds = new Set<string>();
-  for (const { fresh } of changes) {
-    if (appliedVideoIds.has(fresh.videoId)) {
-      snapshot.set(fresh.videoId, fresh);
-    } else {
-      deferredVideoIds.add(fresh.videoId);
+  const snapshots = new Map(shownSnapshots.map(shown => [shown.videoId, shown]));
+  for (const { previous } of changes) {
+    if (!appliedVideoIds.has(previous.videoId)) {
+      snapshots.set(previous.videoId, previous);
     }
   }
-  return {
-    snapshot,
-    deferredVideoIds
-  };
+  return snapshots;
 }
 
 // Page-agnostic metadata pass for non-subscription pages (channel grid + trailer, search, home).
 // Stateless: the "previous" is read straight off the live tiles, so each poll just reconciles
 // whatever the page currently shows toward the freshly fetched data, with no baseline to seed.
 export function applyGenericMetadataUpdates(freshSnapshots: VideoSnapshot[]) {
-  reconcileShortsMetadata(freshSnapshots);
-  patchChangedVideos({
-    previousSnapshot: readGenericDomSnapshot(),
+  const previousSnapshot = readGenericDomSnapshot();
+  const shownSnapshots = withHeldThumbnails({
+    previousSnapshot,
     freshSnapshots
+  });
+  reconcileShortsMetadata(shownSnapshots);
+  patchChangedVideos({
+    previousSnapshot,
+    freshSnapshots: shownSnapshots
   });
 }

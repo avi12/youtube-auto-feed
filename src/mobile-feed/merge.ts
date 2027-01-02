@@ -1,5 +1,6 @@
 import type { Prettify } from "@/subscription-feed/types/prettify";
 import { thumbnailPictureKey } from "@/subscription-feed/utils/thumbnail-change";
+import { holdThumbnail, isThumbnailSwapDue } from "@/subscription-feed/utils/thumbnail-pace";
 import { textFromInnerTubeText } from "@/subscription-feed/youtube-api/renderer-fields";
 
 import type { MobileGridItem } from "./schemas";
@@ -17,6 +18,12 @@ function itemKey(item: Prettify<MobileGridItem>) {
   return [...sectionVideoIds].join();
 }
 
+type MobileVideo = NonNullable<ReturnType<typeof videoFrom>>;
+
+function statusStyles({ thumbnailOverlays = [] }: MobileVideo) {
+  return thumbnailOverlays.map(overlay => overlay.thumbnailOverlayTimeStatusRenderer?.style);
+}
+
 // Only what the tile shows: the rest of a renderer (tracking tokens, signed image queries) differs on
 // every response and would repaint every tile on every poll.
 function itemSignature(item: Prettify<MobileGridItem>) {
@@ -25,13 +32,62 @@ function itemSignature(item: Prettify<MobileGridItem>) {
     return itemKey(item);
   }
 
-  const { headline, shortViewCountText, publishedTimeText, lengthText, thumbnail, thumbnailOverlays } = video;
+  const { headline, shortViewCountText, publishedTimeText, lengthText, thumbnail } = video;
   return JSON.stringify([
     video.videoId,
     ...[headline, shortViewCountText, publishedTimeText, lengthText].map(textFromInnerTubeText),
     thumbnailPictureKey(thumbnail?.thumbnails[0]?.url ?? ""),
-    thumbnailOverlays?.map(overlay => overlay.thumbnailOverlayTimeStatusRenderer?.style)
+    statusStyles(video)
   ]);
+}
+
+type ShownPair = Prettify<{
+  shown: MobileGridItem;
+  item: MobileGridItem;
+}>;
+
+function videoFrom(item: MobileGridItem) {
+  return item.richItemRenderer?.content?.videoWithContextRenderer;
+}
+
+// Repainting a tile repaints its picture, so a picture that is not due yet is taken from the shown tile.
+function withHeldPicture({ shown, item }: ShownPair) {
+  const shownVideo = videoFrom(shown);
+  const video = videoFrom(item);
+  if (!shownVideo?.thumbnail || !video) {
+    return item;
+  }
+
+  const held: MobileGridItem = {
+    ...item,
+    richItemRenderer: {
+      ...item.richItemRenderer,
+      content: {
+        ...item.richItemRenderer?.content,
+        videoWithContextRenderer: {
+          ...video,
+          thumbnail: shownVideo.thumbnail
+        }
+      }
+    }
+  };
+  const isSwapDue = isThumbnailSwapDue(video.videoId);
+  const isPictureChanged = itemSignature(held) !== itemSignature(item);
+  const isSwapped = isSwapDue && isPictureChanged;
+  if (isSwapped) {
+    holdThumbnail(video.videoId);
+  }
+
+  const isStatusChanged = statusStyles(shownVideo).join() !== statusStyles(video).join();
+  return isSwapped || isStatusChanged ? item : held;
+}
+
+function shownOrFresh({ shown, item }: ShownPair) {
+  const fresh = withHeldPicture({
+    shown,
+    item
+  });
+  return itemSignature(shown) === itemSignature(fresh) ? shown : fresh;
 }
 
 type MergeFeedParams = Prettify<{
@@ -54,7 +110,12 @@ export function mergeFeed({ current, fresh }: MergeFeedParams) {
   const currentByKey = new Map(currentVideos.map(item => [itemKey(item), item]));
   const firstPage = freshVideos.map(item => {
     const shown = currentByKey.get(itemKey(item));
-    return shown && itemSignature(shown) === itemSignature(item) ? shown : item;
+    return shown
+      ? shownOrFresh({
+          shown,
+          item
+        })
+      : item;
   });
   const isScrolledFurther = currentVideos.length > freshVideos.length;
   const scrolled = isScrolledFurther

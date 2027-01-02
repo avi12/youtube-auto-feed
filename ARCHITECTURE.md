@@ -64,6 +64,9 @@ flowchart TD
      A/B-tested thumbnails are a special case: YouTube swaps the served picture under a stable
      URL, so the URL-keyed diff never sees it. A periodic content check re-fetches the visible
      thumbnails and dissolves to the new picture only when the image bytes actually change.
+     Other tests put each variant under its own path and draw one anew for every response, so a
+     video also keeps its picture for that same 10-minute interval, whatever later responses say.
+     Going live, or losing a working picture, changes it at once.
    - **Structural** changes (add / remove / reorder) go through the **mirror**
      (`dom/mirror/`). The mirror merges the fresh API ordering into the grid's current
      contents and writes the result back through Polymer, then animates the change with a

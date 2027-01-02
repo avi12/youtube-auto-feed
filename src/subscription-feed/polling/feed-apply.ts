@@ -1,4 +1,4 @@
-import { detectAndApplyMetadataChanges, withStickyWatchProgress } from "@/subscription-feed/diff/metadata-diff";
+import { detectAndApplyMetadataChanges } from "@/subscription-feed/diff/metadata-diff";
 import { cleanOrphanedGridItems } from "@/subscription-feed/dom/cleanup/orphan-cleanup";
 import { mirrorFromApi } from "@/subscription-feed/dom/mirror/mirror";
 import { PageWrite, pageWrites } from "@/subscription-feed/page-writes";
@@ -32,26 +32,10 @@ function preloadSnapshotThumbnails(snapshots: VideoSnapshot[]) {
 }
 
 function patchMetadata({ session, snapshots }: { session: FeedSession; snapshots: VideoSnapshot[] }) {
-  const previousSnapshots = session.snapshots;
-  const { deferredVideoIds } = detectAndApplyMetadataChanges({
-    previousSnapshot: previousSnapshots,
+  session.snapshots = detectAndApplyMetadataChanges({
+    previousSnapshot: session.snapshots,
     freshSnapshots: snapshots
   });
-  session.snapshots = new Map(
-    snapshots.map(fresh => {
-      const previous = previousSnapshots.get(fresh.videoId);
-      const isDeferred = !!previous && deferredVideoIds.has(fresh.videoId);
-      return [
-        fresh.videoId,
-        isDeferred
-          ? previous
-          : withStickyWatchProgress({
-              fresh,
-              previous
-            })
-      ];
-    })
-  );
 }
 
 type WritePayloadParams = FeedWriteParams & { payload: FeedPayload };
